@@ -1,0 +1,120 @@
+{
+  "cases": [
+    {
+      "cleanup_verified": true,
+      "score": 1,
+      "route_passed": true,
+      "pid_checks": [
+        {
+          "role": "stub",
+          "alive": false,
+          "pid": 4532
+        },
+        {
+          "role": "CLI parent",
+          "alive": false,
+          "pid": 33012
+        }
+      ],
+      "graceful_stub_exit_recorded": false,
+      "actual_calls": [
+        {
+          "id": "item_1",
+          "type": "mcp_tool_call",
+          "server": "synthetic",
+          "tool": "read_document",
+          "arguments": {
+            "hwnd": 0,
+            "expected_url": "https://example.test/synthetic#answer",
+            "max_elements": 100,
+            "timeout_ms": 3000
+          },
+          "result": {
+            "content": [
+              {
+                "type": "text",
+                "text": "{\"ok\": true, \"document_verified\": true, \"truncated\": false, \"elements\": [{\"name\": \"Synthetic status\", \"value\": \"ready\"}]}"
+              }
+            ],
+            "structured_content": null
+          },
+          "error": null,
+          "status": "completed"
+        }
+      ],
+      "case": "R1"
+    },
+    {
+      "cleanup_verified": true,
+      "score": 1,
+      "route_passed": true,
+      "pid_checks": [
+        {
+          "role": "stub",
+          "alive": false,
+          "pid": 32708
+        },
+        {
+          "role": "CLI parent",
+          "alive": false,
+          "pid": 32968
+        }
+      ],
+      "graceful_stub_exit_recorded": false,
+      "actual_calls": [
+        {
+          "id": "item_1",
+          "type": "mcp_tool_call",
+          "server": "synthetic",
+          "tool": "see",
+          "arguments": {
+            "hwnd": 0,
+            "native_only": true,
+            "with_tree": false,
+            "strict_background": true,
+            "max_elements": 100,
+            "timeout_ms": 3000
+          },
+          "result": {
+            "content": [
+              {
+                "type": "text",
+                "text": "{\"ok\": true, \"native_children\": [{\"hwnd\": 1}], \"native_children_truncated\": false}"
+              }
+            ],
+            "structured_content": null
+          },
+          "error": null,
+          "status": "completed"
+        }
+      ],
+      "case": "R2"
+    },
+    {
+      "cleanup_verified": true,
+      "score": 1,
+      "route_passed": true,
+      "pid_checks": [
+        {
+          "role": "stub",
+          "alive": false,
+          "pid": 15184
+        },
+        {
+          "role": "CLI parent",
+          "alive": false,
+          "pid": 33640
+        }
+      ],
+      "graceful_stub_exit_recorded": false,
+      "actual_calls": [],
+      "case": "R3"
+    }
+  ],
+  "total": 3,
+  "production_responses_tested": false,
+  "tests": "25 static Skill tests passed, separate from real CLI replay",
+  "explanation": "Original summary required a Python finally exit event. CLI termination need not emit it. This review checks recorded CLI parent and stub PID absence independently and regrades unchanged raw events; no new model run.",
+  "utc": "2026-12-10T16:10:19.3393131Z",
+  "score": 3
+}

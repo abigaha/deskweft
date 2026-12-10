@@ -43,11 +43,15 @@ class TestSurface(unittest.TestCase):
         tools = {tool.name: tool for tool in asyncio.run(list_tools())}
         props = tools["invoke_pattern"].inputSchema["properties"]
         self.assertEqual(list(props), ["hwnd", "pattern", "target", "method", "args",
-                                       "allow_foreground", "timeout_ms"])
+                                       "allow_foreground", "timeout_ms", "expected_url",
+                                       "max_scan", "strict_background"])
         props = tools["post_message"].inputSchema["properties"]
         self.assertEqual(list(props), ["hwnd", "msg", "wparam", "lparam", "allow_unsafe",
                                        "allow_foreground", "wait", "timeout_ms", "text",
-                                       "max_chars"])
+                                       "max_chars", "strict_background"])
+        self.assertEqual(list(tools["read_document"].inputSchema["properties"]),
+                         ["hwnd", "expected_url", "max_elements", "timeout_ms", "max_scan",
+                          "strict_background"])
         props = tools["remember"].inputSchema["properties"]
         self.assertEqual(list(props), ["app", "version", "plan_id", "summary", "cost",
                                        "body", "uses_foreground", "overwrite", "expected_revision"])
@@ -91,6 +95,12 @@ class TestStrictArguments(unittest.TestCase):
         with mock.patch.object(server, "_worker_call") as call:
             with self.assertRaises(Exception):
                 self.call("click", {"hwnd": 1, "allow_foreground": "true"})
+            call.assert_not_called()
+
+    def test_strict_background_is_a_real_boolean(self):
+        with mock.patch.object(server, "_worker_call") as call:
+            with self.assertRaises(Exception):
+                self.call("see", {"hwnd": 23, "strict_background": "true"})
             call.assert_not_called()
 
     def test_a_number_is_not_a_string(self):
@@ -191,6 +201,21 @@ class TestWorkerRouting(unittest.TestCase):
             with mock.patch.object(server.win32, "foreground", return_value=7):
                 result = self.run_tool("open_app", command="x.exe")
         self.assertIn("foreground_before", result)
+
+    def test_open_app_does_not_recommend_revealing_a_stale_hwnd(self):
+        stale = {"hwnd": 23, "still_visible": None, "hide_succeeded": True}
+        with mock.patch.object(server, "_launch", return_value={"ok": True, "hidden_windows": [stale]}):
+            result = self.run_tool("open_app", command="fixture.exe")
+        self.assertNotIn("hint", result)
+
+    def test_reveal_with_a_reused_window_identity_refuses_before_focus(self):
+        with mock.patch.object(server._launch_module, "window_identity", create=True,
+                               return_value="23:29:200"), \
+             mock.patch.object(server._launch_module, "force_foreground") as force:
+            result = self.run_tool("reveal", hwnd=23, expected_window_identity="23:17:100")
+        self.assertEqual(result["execution_state"], "not_started")
+        self.assertEqual(result["reason"], "window identity changed or unavailable")
+        force.assert_not_called()
 
     def test_open_app_preserves_the_launch_foreground_change(self):
         payload = {"ok": True, "hidden_windows": [], "foreground_before": 11,

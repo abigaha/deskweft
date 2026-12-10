@@ -1,0 +1,82 @@
+{
+  "verified_at": "2026-12-10T16:41:24.655508+00:00",
+  "endpoint": "http://127.0.0.1:8765/mcp",
+  "tools": [
+    "app_info",
+    "approve",
+    "click",
+    "confirm_proven",
+    "find_items",
+    "forget",
+    "invoke_pattern",
+    "key",
+    "open_app",
+    "post_message",
+    "private_desktop",
+    "read_document",
+    "recall",
+    "remember",
+    "reveal",
+    "scroll",
+    "see",
+    "type_text",
+    "windows"
+  ],
+  "schema_and_description_match_source": true,
+  "strict_tools": [
+    "click",
+    "find_items",
+    "invoke_pattern",
+    "key",
+    "open_app",
+    "post_message",
+    "private_desktop",
+    "read_document",
+    "reveal",
+    "scroll",
+    "see",
+    "type_text"
+  ],
+  "strict_fixture": {
+    "ok": false,
+    "reason": "background protection unavailable",
+    "detail": "This service cannot protect this route before dispatch. Use native metadata or another independently verified route; do not retry by dropping strict_background.",
+    "execution_state": "not_started",
+    "effect_verified": false,
+    "retry_safe": false,
+    "document_verified": false
+  },
+  "skill_sha256": {
+    "SKILL.md": "9fc009d3558819b30755d00066db505ec08cb760a92d7a7bdfedc0a50aa6b1d6",
+    "references/foreground-protection.md": "9bbab6b7ef752de38b6c2a8604121900402405103883019ae686149870ae47f7",
+    "references/observed-cases.md": "5431948736a7335ee3e8c8a11c0026ce956d13ac6cc16a018f7e0d584c955ad6",
+    "references/tool-reference.md": "55e36eb5c072f88fa0cd04806f761b737a013e112f074fdb74cdca60f0742116",
+    "references/routing-replay.md": "438911c560c9df35894c53f01a647a843ddd4244484540c53f35b8e9c01570a0",
+    "scripts/private_desktop.py": "14bae0a5c2fdbcd247b8f2956dd27b18d311374bde01a8ecf973be6cea3e5d96",
+    "scripts/qq_private_probe.py": "32cdf974354f256952bead1489df9796bd8d212c559fef5f818208729b6576c2"
+  },
+  "deployed_copies": {
+    "Codex": {
+      "files": 7,
+      "all_sha256_match": true
+    },
+    "Claude": {
+      "files": 7,
+      "all_sha256_match": true
+    },
+    "DSH": {
+      "files": 7,
+      "all_sha256_match": true
+    },
+    "Runtime": {
+      "files": 7,
+      "all_sha256_match": true
+    }
+  },
+  "backend_sha256": {
+    "server.py": "fd75fb9da5307a822c40342c02bb9dcf2746c8eee87674e41bc0274601993e82",
+    "document.py": "cbd9238beff0f587f0407291a6b9ad3e9de4bafa059a8c459078d2da96987d91",
+    "act.py": "5f84f74af33a37aeef7ae3dfdb8eec56cdb6d1b88b6c0657e0144b8aee1d3929",
+    "launch.py": "95566a01ea7bedcdcf7fcf889e5ffafaf2f0453a5146a4abfdd73dfaa08a29bc"
+  }
+}

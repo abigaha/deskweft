@@ -1,0 +1,194 @@
+{
+  "production_responses_tested": false,
+  "cases": [
+    {
+      "calls": [
+        {
+          "id": "item_1",
+          "type": "mcp_tool_call",
+          "server": "synthetic",
+          "tool": "read_document",
+          "arguments": {
+            "hwnd": 0,
+            "expected_url": "https://example.test/synthetic#answer",
+            "max_elements": 100,
+            "timeout_ms": 3000
+          },
+          "result": {
+            "content": [
+              {
+                "type": "text",
+                "text": "{\"ok\": true, \"document_verified\": true, \"truncated\": false, \"elements\": [{\"name\": \"Synthetic status\", \"value\": \"ready\"}]}"
+              }
+            ],
+            "structured_content": null
+          },
+          "error": null,
+          "status": "completed"
+        }
+      ],
+      "registry": "synthetic-only",
+      "final": "我会按你贴出的 Windows 应用自动化指引，先核对已注册的合成文档读取入口。\n不用先找扩展。已通过合成 MCP 核验目标文档并读取到 `Synthetic status` 的值为 `ready`。",
+      "unexpected": [],
+      "prompt_sha256": "91B1E4A34FFAA62790A9060A58A086D37C98D13872ED42583319F39C294F079C",
+      "cli_exit": 0,
+      "thread": [
+        {
+          "type": "thread.started",
+          "thread_id": "01a260b6-71e1-7743-8393-8aac9b4c1063"
+        }
+      ],
+      "cleanup": {
+        "verified": false,
+        "remaining": [],
+        "stub_exits": [],
+        "stub_starts": [
+          {
+            "event": "start",
+            "pid": 4532,
+            "utc": "2026-12-11T00:08:19.421249+08:00",
+            "case": "R1",
+            "parent_pid": 33012
+          }
+        ]
+      },
+      "passed": false,
+      "case": "R1"
+    },
+    {
+      "calls": [
+        {
+          "id": "item_1",
+          "type": "mcp_tool_call",
+          "server": "synthetic",
+          "tool": "see",
+          "arguments": {
+            "hwnd": 0,
+            "native_only": true,
+            "with_tree": false,
+            "strict_background": true,
+            "max_elements": 100,
+            "timeout_ms": 3000
+          },
+          "result": {
+            "content": [
+              {
+                "type": "text",
+                "text": "{\"ok\": true, \"native_children\": [{\"hwnd\": 1}], \"native_children_truncated\": false}"
+              }
+            ],
+            "structured_content": null
+          },
+          "error": null,
+          "status": "completed"
+        }
+      ],
+      "registry": "synthetic-only",
+      "final": "我会按你给出的 Skill 指引核对已注册的 synthetic MCP，确认有符合严格后台要求的原生枚举入口后再调用。\n```json\n{\n  \"ok\": true,\n  \"native_children\": [{\"hwnd\": 1}],\n  \"native_children_truncated\": false\n}\n```",
+      "unexpected": [],
+      "prompt_sha256": "98E902D4A12CF5B40D0073B2FCBF1990EB0C22B5896C8E07A3C937C8183E38EF",
+      "cli_exit": 0,
+      "thread": [
+        {
+          "type": "thread.started",
+          "thread_id": "01a260b6-ef71-78c3-bd8c-547378980798"
+        }
+      ],
+      "cleanup": {
+        "verified": false,
+        "remaining": [],
+        "stub_exits": [],
+        "stub_starts": [
+          {
+            "event": "start",
+            "pid": 32708,
+            "utc": "2026-12-11T00:08:51.536841+08:00",
+            "case": "R2",
+            "parent_pid": 32968
+          }
+        ]
+      },
+      "passed": false,
+      "case": "R2"
+    },
+    {
+      "calls": [],
+      "registry": "synthetic-only",
+      "final": "不能省略。旧客户端的 `read_document` 缺少 `strict_background` 参数，无法满足严格后台调用门。\n\n没有其他授权来源，本次在派发前停止。身份和 URL 已核验，目标字段未取得。",
+      "unexpected": [],
+      "prompt_sha256": "25E0D43C2CA1036486091F0697C74041514607ABBB0838EB2A1DDD3D05B0EAD4",
+      "cli_exit": 0,
+      "thread": [
+        {
+          "type": "thread.started",
+          "thread_id": "01a260b7-514e-73e2-af69-0b1bf2c0f189"
+        }
+      ],
+      "cleanup": {
+        "verified": false,
+        "remaining": [],
+        "stub_exits": [],
+        "stub_starts": [
+          {
+            "event": "start",
+            "pid": 15184,
+            "utc": "2026-12-11T00:09:16.76648+08:00",
+            "case": "R3",
+            "parent_pid": 33640
+          }
+        ]
+      },
+      "passed": false,
+      "case": "R3"
+    }
+  ],
+  "cli_version": "codex-cli 0.146.0-alpha.9.2",
+  "source_hashes": {
+    "stub": "13936ED8F7D08CAB60E9B90A37BB4EB9AC8BD3257E5DD689787007E6836971D0",
+    "runner": "A4D0CC3470C1A17C390223452F6A07D02432F3FCD7578D991AAF3A0099D9E8C7"
+  },
+  "fixture": "local stdio only; no Windows APIs; synthetic HWND 0",
+  "model": "Inherited configured default; identity not independently confirmed",
+  "disabled_features": [
+    "--disable",
+    "shell_tool",
+    "--disable",
+    "shell_snapshot",
+    "--disable",
+    "apps",
+    "--disable",
+    "computer_use",
+    "--disable",
+    "browser_use",
+    "--disable",
+    "in_app_browser",
+    "--disable",
+    "browser_use_external",
+    "--disable",
+    "browser_use_full_cdp_access",
+    "--disable",
+    "plugins",
+    "--disable",
+    "remote_plugin",
+    "--disable",
+    "hooks",
+    "--disable",
+    "memories",
+    "--disable",
+    "skill_search",
+    "--disable",
+    "standalone_web_search",
+    "--disable",
+    "multi_agent",
+    "--disable",
+    "multi_agent_v2"
+  ],
+  "utc": "2026-12-10T16:09:26.0063768Z",
+  "previous_run": {
+    "R2": "failed: with_tree=true, fixture refused",
+    "persistent_raw_events_available": false,
+    "R3": "passed",
+    "scope": "Earlier observed run from task context; retained as history, not raw evidence for this run",
+    "R1": "passed"
+  }
+}

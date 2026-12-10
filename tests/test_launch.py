@@ -236,10 +236,11 @@ class TestForeground(LaunchCase):
             self.windows_after.append((200, 500, "Win32Window", "New"))
             self.foreground = 200  # the launched app takes the foreground
         with mock.patch.object(launch, "force_foreground", return_value=True) as force:
-            self.run_launch(spawn=spawn)
+            result = self.run_launch(spawn=spawn)
         forced = [c.args[0] for c in force.call_args_list]
         self.assertTrue(forced, "the launch's own window was never contended for")
         self.assertTrue(all(h == 100 for h in forced), forced)
+        self.assertEqual(result["foreground_restore"], "not_verified")
 
     def test_a_window_the_user_switched_to_is_not_overridden(self):
         """The user moving to their own app must survive the launch."""
@@ -247,8 +248,9 @@ class TestForeground(LaunchCase):
             self.windows_after.append((200, 500, "Win32Window", "New"))
             self.foreground = 400  # the user picked another app mid-launch
         with mock.patch.object(launch, "force_foreground", return_value=True) as force:
-            self.run_launch(spawn=spawn)
+            result = self.run_launch(spawn=spawn)
         self.assertEqual(force.call_args_list, [])
+        self.assertEqual(result["foreground_restore"], "not_attempted")
 
     def test_original_foreground_identity_is_rechecked(self):
         """If the original window's process changed, that window is not ours to restore."""
@@ -287,6 +289,7 @@ class TestForeground(LaunchCase):
             result = self.run_launch(spawn=spawn)
         self.assertFalse(self.visible[200])
         self.assertTrue(result["foreground_preserved"], result)
+        self.assertEqual(result["foreground_restore"], "verified_at_end")
         self.assertEqual(len(result["hidden_windows"]), 1)
         self.assertFalse(result["hidden_windows"][0]["still_visible"])
         self.assertEqual(result["visibility_control"], "applied")
@@ -311,6 +314,8 @@ class TestForeground(LaunchCase):
             result = self.run_launch(spawn=spawn)
         self.assertTrue(self.visible[200])
         self.assertFalse(result["foreground_preserved"])
+        self.assertIsNone(result["hidden_windows"][0]["still_visible"])
+        self.assertEqual(result["visibility_control"], "partial")
         restore.assert_not_called()
 
     def test_a_window_still_visible_after_hiding_is_not_reported_applied(self):

@@ -1,0 +1,100 @@
+{
+  "client": "codex",
+  "cli_path": "C:\\Program Files\\WindowsApps\\OpenAI.CodexBeta_26.727.4816.0_x64__2p2nqsd0c76g0\\app\\resources\\codex.exe",
+  "time": "2026-12-10T16:35:00.667380+00:00",
+  "direct": true,
+  "deployed": true,
+  "exit_code": 0,
+  "accepted_events": true,
+  "pass": true,
+  "events": [
+    {
+      "type": "tool_call",
+      "callId": "item_1",
+      "tool": "mcp__deskweft__read_document",
+      "input": {
+        "hwnd": 0,
+        "expected_url": "https://fixture.invalid/document",
+        "strict_background": true
+      }
+    },
+    {
+      "type": "tool_result",
+      "callId": "item_1",
+      "status": "completed",
+      "result": {
+        "execution_state": "not_started",
+        "reason": "background protection unavailable"
+      }
+    }
+  ],
+  "cleanup": {
+    "job_assigned": true,
+    "active_processes": 0,
+    "root_pid": 25168
+  },
+  "stdout_truncated": false,
+  "stderr_truncated": false,
+  "diagnostic": null,
+  "schema_defaults": {
+    "max_elements": 200,
+    "timeout_ms": 3000,
+    "max_scan": 1000
+  },
+  "mcp_event_shapes": [
+    {
+      "id": "<redacted>",
+      "type": "mcp_tool_call",
+      "server": "deskweft",
+      "tool": "read_document",
+      "arguments": {
+        "hwnd": 0,
+        "expected_url": "https://fixture.invalid/document",
+        "strict_background": true
+      },
+      "result": null,
+      "error": null,
+      "status": "<redacted>",
+      "error_markers": []
+    },
+    {
+      "id": "<redacted>",
+      "type": "mcp_tool_call",
+      "server": "deskweft",
+      "tool": "read_document",
+      "arguments": {
+        "hwnd": 0,
+        "expected_url": "https://fixture.invalid/document",
+        "strict_background": true
+      },
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": {
+              "ok": false,
+              "reason": "background protection unavailable",
+              "detail": "<redacted>",
+              "execution_state": "not_started",
+              "effect_verified": false,
+              "retry_safe": false,
+              "document_verified": false
+            }
+          }
+        ],
+        "structured_content": {
+          "ok": false,
+          "reason": "background protection unavailable",
+          "detail": "<redacted>",
+          "execution_state": "not_started",
+          "effect_verified": false,
+          "retry_safe": false,
+          "document_verified": false
+        }
+      },
+      "error": null,
+      "status": "completed",
+      "error_markers": []
+    }
+  ]
+}

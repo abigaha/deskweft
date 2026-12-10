@@ -18,13 +18,13 @@ SKILL.md 给出可执行的操作卡和决策闭环，本文件补充参数边�
 | `windows()` | 列出可见顶层窗口：hwnd、标题、类、pid、rect、foreground | 否 |
 | `app_info(hwnd)` | exe、版本及版本证据来源 | 否 |
 | `see(hwnd, ...)` | 默认截图；`native_only=true` 仅列原生子窗口；`with_tree=true` 返回图、UIA 树、原生子窗口及诊断 | 不主动激活；涉及 UIA provider 时仍须核对副作用/保护 |
-| `read_document(hwnd, expected_url, max_elements=200, timeout_ms=3000)` | 有界读取唯一可见 UIA Document 的缓存文本字段 | 不主动激活；UIA provider 仍须核对副作用/保护 |
+| `read_document(hwnd, expected_url, max_elements=200, timeout_ms=3000, max_scan=1000)` | 有界读取唯一可见 UIA Document 的缓存文本字段 | 不主动激活；UIA provider 仍须核对副作用/保护 |
 | `click(hwnd, target)` | 点击唯一命中的控件 | 视路线 |
 | `type_text(hwnd, target, text)` | 写入并读回验证 | 视路线 |
 | `key(hwnd, keys)` | 真实键盘快捷键；正文用 type_text | 需授权，且目标实际持焦点 |
 | `scroll(hwnd, target, direction)` | ScrollPattern 滚动 | 视 provider |
 | `open_app(command, args, accessibility)` | 启动，尝试隐藏已确认归属的新窗口和恢复前台 | 无绝对保证；检查 foreground_preserved/still_visible/visibility_control |
-| `reveal(hwnd)` | 把隐藏窗口放回屏幕 | **是**（需授权） |
+| `reveal(hwnd, expected_window_identity=...)` | 核对启动结果的窗口身份后，把隐藏窗口放回屏幕 | **是**（需授权） |
 | `find_items(...)` | ItemContainer 有界枚举，不显式滚动/Realize/选择 | provider 仍须核对；只读不等于防抢焦证明 |
 | `invoke_pattern(...)` | 读/调用任意已封装 pattern 成员 | 视成员 |
 | `post_message(hwnd, msg, ...)` | 原生窗口消息 | 视消息 |
@@ -33,6 +33,17 @@ SKILL.md 给出可执行的操作卡和决策闭环，本文件补充参数边�
 | `remember(...)` | 写记忆 | 否 |
 | `approve(...)` / `confirm_proven(...)` | 信任位 | 否 |
 | `forget(...)` | 删除被取代的方案 | 否 |
+
+### 严格后台调用门
+
+任务要求严格后台时，核对当前客户端实际注册的 schema，潜在副作用的 MCP 工具一律传
+`strict_background=true`，包括 provider getter、截图、原始消息及恢复调用。生产工作器
+没有受保护证据就不执行；当前生产实现直接拒绝严格模式下的 UIA 和任何 `post_message`，
+即使调用方已有外部隔离证据。注册参数、`allow_foreground` 和前台事件观测也不是保护证据。
+例外只有 `see(native_only=true)`（不截图、不查 UIA）和 `private_desktop(action="status")`；
+`windows()` / `app_info(hwnd)` 是安全元数据，无需该参数。
+工具或参数未暴露，或本次被保护门拒绝，均不省略参数或改传 false 重试；只用安全元数据和其他
+符合授权及保护的路线，仍缺就报告具体缺口。下文没带严格参数的普通例子不是严格后台调用。
 
 ### 常用控制：调用与结果消费
 
@@ -45,7 +56,7 @@ SKILL.md 给出可执行的操作卡和决策闭环，本文件补充参数边�
 | `type_text(hwnd, target="", text="", allow_foreground=false)` | 替换该字段全部内容；保存需要恢复的原值。默认空 text 会清空字段，不能漏传正文 | 查 execution_state、effect_verified、verification_reason，并验证完整读回；正文按字面处理，不用于快捷键 |
 | `key(hwnd, keys="", allow_foreground=false)` | 必须授权且目标实际位于可见前台；支持 Ctrl+s、^s、Enter 等键盘表示 | 按业务状态检查保存/导航效果；不能把成功注入按键当业务完成或安全可重发 |
 | `scroll(hwnd, target="", direction="down", allow_foreground=false)` | direction 仅 up/down；使用 ScrollPattern，需要其权限与保护 | 比较 scroll_percent、effect_verified 与新增业务项；无 ScrollPattern 时该工具不会自动退回全局滚轮 |
-| `reveal(hwnd)` | 没有 allow_foreground 参数，但调用本身须已取得展示/前台授权 | 检查 visible/is_foreground/ok；不把旧 HWND 或候选归属窗口直接揭示 |
+| `reveal(hwnd, expected_window_identity=...)` | 调用本身须已取得展示/前台授权；复用 open_app 结果时原样传入该条 window_identity | 身份变化或不可核验时在激活前拒绝；检查 visible/is_foreground/ok |
 
 字符串目标与组合 selector 的差异见主文定位章节；target="" 在 invoke_pattern/find_items
 有根/容器语义，不能把其他工具的空 target 也当成“任取一个控件”。
@@ -61,10 +72,12 @@ Document；读取前后和正文快照的根文档 URL 都须精确匹配。错�
 {"tool":"read_document","arguments":{"hwnd":123456,"expected_url":"https://example.test/assessment#/answer/1","max_elements":100}}
 ```
 
-默认最多 200 行、worker 默认预算 3000 ms；`max_elements=0` 只核验身份，不取正文。
+默认最多 200 行（`max_elements` 为 0..1000）、worker 默认预算 3000 ms；`max_elements=0` 只核验身份，不取正文。
 正文为缓存的 `name`、`control_type`、`value`、`offscreen`；排除内嵌文档子树，
 不返回密码及密码状态不明的控件文本。`max_elements` 是返回上限，不是 provider
-工作量上限。不是 DOM、截图、全文导出或浏览器原子快照；检查 `truncated` 和真实字段。
+工作量上限。`max_scan` 为 1..10000，默认 1000，约束每轮本地访问的文档子树元素数；
+唯一文档查询仍使用 provider 的 FindAll，其内部扫描受 worker 总超时约束。读取到预算时返回
+`truncated=true`。检查真实字段和截断状态，结果仅覆盖本次 UIA 读回。
 `foreground_observation` 与文档结果分开解读：`available` 表示在观察线程上装设并
 结束了事件钩子，`truncated` 表示超过事件上限。只涵盖观察桌面上的前台窗口事件，
 不是防抢焦保护、控件焦点监控或事后异步处理的证据。
@@ -84,6 +97,12 @@ Chromium 参数，show=true 表示不隐藏，不表示已取得一切前台动�
 foreground_preserved 和每窗 still_visible/hide_succeeded。应用可再次显示窗口，启动器只在
 有界观察期内继续核验；调用结束后不持续监控。候选列表不是已归属列表，单实例接管时不能
 关闭/隐藏原实例。前后采样相同也不证明全程未取前台。
+
+`foreground_restore` 取值为 `not_attempted`、`verified_at_end` 或 `not_verified`，只报告恢复
+尝试的最终采样。最终归属有效的条目提供 `window_identity`；展示隐藏窗口前还须确认该条的
+`still_visible=false` 和 `hide_succeeded=true`。此字符串包含 HWND、PID 和进程创建时间，
+传给 `reveal(expected_window_identity=...)` 时保持原值；激活前
+重验允许发现句柄复用和进程更换，重验与激活之间仍存在时间间隔。
 
 ### 记忆：读完整正文，写完核对，审核锁住 revision
 
@@ -131,10 +150,16 @@ max_chars 是可交付文本容量，不包含结束 NUL；possibly_truncated=tr
 
 ## 三、`invoke_pattern`：pattern 与参数
 
-`invoke_pattern(hwnd, pattern, target, method, args)`。
+`invoke_pattern(hwnd, pattern, target, method, args)`；当前 schema 暴露时可选
+`expected_url` + `max_scan`。默认先用已核验的宿主 HWND 路线；仅在证据表明宿主路线确实不足
+（例如同名目标跨文档或宿主扫描预算内无法唯一定位）时，才用精确文档 URL 和有界 `max_scan`
+缩小到文档作用域。URL 来自本轮已核验来源，扫描不完整不判唯一；文档缺失、失配、歧义、
+预算耗尽或 schema 缺参数时，不退回宿主发同一调用。`max_scan` 范围与 `read_document` 相同，
+每次定位及调用前复核分别使用该预算；provider 内部工作仍受 worker 总超时约束。
+复核检查根、文档、目标的身份及 URL，动作效果另行读回。严格后台仍须通过上面的调用门。
 
-- `target:""` 是**根控件直读**，不是"匹配空名字"或"选第一个控件"。只有确认根控件
-  确实承载目标属性时才这样用。
+- `target:""` 是**根控件直读**。普通调用使用窗口根，传 `expected_url` 时使用已核验的文档根。
+  只有确认该根控件承载目标属性时才这样用。
 - 非空字符串或组合 selector 必须在当前完整树中**唯一**命中，否则
   `no such control` / `ambiguous target` / `tree incomplete`，不动作。
 - `args` 接受 bool / int / 有限 float / str，以及下述受控 `$control` 描述。
@@ -173,6 +198,7 @@ Legacy 的 `Description` / `Value` 沿用 Name 示例，只换 method，保留 `
   rect 若存在，只在唯一匹配后校验位置，不能用它消除多个同名项。
 - 不接受裸字典、指针、跨窗口 Control、任意投影对象或列表内 null。
   它不保留原 COM 身份，也不证明同名同位置的替换元素还是原业务目标。
+- 带 `expected_url` 的文档作用域调用拒绝 `$control` 参数，避免参数解析扩大到整窗。
 - 需要 Control 的成员仍按自身权限门调用；这种参数不是后台权限，也不是能力保证。
   ItemContainer 的 NULL 起点和连续引用继续交给 find_items 托管，不能用它伪造续项。
 

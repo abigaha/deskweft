@@ -59,6 +59,16 @@ counterexample belongs in memory with `uses_foreground=true`.
 
 Nineteen tools cover windows, document readback, generic queries, item-container enumeration and memory.
 
+**Strict background.** Use `strict_background=true` on tools that expose
+it when the user disallows foreground changes. The normal service verifies no
+protection for a UIA provider, PrintWindow, window messages, launches or screen
+changes, so it refuses those routes before dispatch
+(`background protection unavailable`, `execution_state="not_started"`).
+`see(native_only=true)` and `private_desktop(action="status")` remain
+available; `windows()` and `app_info()` are metadata already. This is a
+per-call gate, not a policy for shells or other tools. It is not interchangeable
+with `allow_foreground`; never remove it to retry a blocked strict request.
+
 **Reading and acting on one window**
 
 - `windows()` — visible top-level windows: hwnd, title, class, pid, rect, foreground flag
@@ -70,11 +80,13 @@ Nineteen tools cover windows, document readback, generic queries, item-container
   `native_children_truncated` before assuming a match is unique. Use
   `with_tree=true` instead for image, children and UIA diagnostics
   (`timed_out`, `limit_reached`, `identity_complete`, `tree_diagnostics`).
-- `read_document(hwnd, expected_url, max_elements=200, timeout_ms=3000)` —
+- `read_document(hwnd, expected_url, max_elements=200, timeout_ms=3000, max_scan=1000)` —
   verify the URL of one exposed UIA document before and after reading, and
   against the cached root for content reads. Use `max_elements=0` for identity
   only. No navigation or screenshots; nested documents and password text are
-  excluded. This is not an atomic browser snapshot. Check `truncated` and
+  excluded. `max_scan` bounds locally visited elements per pass, not the
+  provider's internal work; the worker still has a deadline. This is not an
+  atomic browser snapshot. Check `truncated` and
   validate the required fields separately from identity.
 - `find_items(hwnd, target="", property_id=0, value=null, start_index=0,
   max_items=100, timeout_ms=8000)` — bounded ItemContainer queries, including
@@ -92,18 +104,26 @@ Nineteen tools cover windows, document readback, generic queries, item-container
   window really holds it
 - `scroll(hwnd, target, direction)` — UIA `ScrollPattern` with the documented
   enum pair; compares the position before and after, so a no-op is a failure
-- `reveal(hwnd)` — shows a hidden window; this one does take the foreground
+- `reveal(hwnd, expected_window_identity=...)` — shows a hidden window; this
+  takes the foreground. When reusing a launch result, pass its identity token
+  unchanged so a changed owner is refused before activation.
 - `open_app(command, accessibility=false)` — starts a program and attempts to
   hide windows proven to descend from the new process; other windows remain
   candidates. Inspect `visibility_control`, `hidden_windows[].still_visible`
-  and foreground samples. A transient activation remains possible
+  and `foreground_restore` (not attempted, verified at the final sample, or
+  not verified). A transient activation remains possible
 
 **The generic routes**
 
 - `invoke_pattern(hwnd, pattern, target, method, args=[])` — read or call one
   public UIA pattern member (`Value`, `GetSelection`, `DocumentRange.GetText`).
-  Members on the explicit read-only table run in the background; everything else
-  needs `allow_foreground`. Results are projected to plain data: a TextRange
+  Members on the explicit read-only table do not require `allow_foreground`;
+  they may still activate a provider's window. Other members need
+  `allow_foreground`. Optional `expected_url` and `max_scan` bind an exact
+  selector to one verified document before calling a member, instead of
+  scanning the full window tree for that target. A partial or ambiguous lookup
+  refuses; the resulting pre-call check does not verify the operation's effect.
+  Results are projected to plain data: a TextRange
   becomes bounded text, a Control becomes its metadata, and an object without a
   projection is reported as `result unsupported` rather than dropped. This
   includes background queries of Legacy `Name` / `Description` / `Value` and
@@ -128,7 +148,8 @@ Nineteen tools cover windows, document readback, generic queries, item-container
   after their whole body is read.
 - `remember(app, version, plan_id, summary, cost, body, uses_foreground)` —
   stores a named route under `app@version`. Its summary should distinguish the
-  conditions, what not to repeat, and what would justify a new attempt.
+  conditions, first registered call, what not to repeat, and what would justify
+  a new attempt.
   For an update, send `overwrite=true` and the `expected_revision` read with
   that plan. A stale write is refused; read and reconcile intervening evidence
   instead of replacing the token and resending. Omitting it keeps legacy behavior.

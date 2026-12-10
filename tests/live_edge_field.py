@@ -1,4 +1,4 @@
-"""Explicit read-only probe of an installed Edge in a fresh private desktop/profile."""
+"""Probe of a synthetic field and control in a fresh private Edge desktop/profile."""
 
 import argparse
 import asyncio
@@ -22,12 +22,15 @@ from qq_private_probe import load_runtime, response_data
 
 LABEL, TITLE, EXPECTED = "DeskWeft synthetic stock count", "DeskWeft offline stock fixture", "93"
 PASSWORD_FIXTURE = "deskweft-test-mask-never-return"
+BUTTON = "DeskWeft increment fixture"
 NATIVE_LIMIT = 16
 PAGE = f"""<!doctype html><meta charset=utf-8>
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; form-action 'none'">
 <input id="stock" aria-label="{LABEL}" value="not-computed" readonly>
 <input aria-label="Synthetic password fixture" type="password" value="{PASSWORD_FIXTURE}">
+<button id="increment">{BUTTON}</button>
 <script>document.getElementById('stock').defaultValue = 7 * 15 - 12;
+document.getElementById('increment').onclick = () => document.getElementById('stock').value++;
 document.title = '{TITLE}';</script>"""
 
 
@@ -171,6 +174,43 @@ async def read_field(root, identity, output, url):
                 and data.get("execution_state") == "completed",
                 "provider did not return a complete field")
         output["execution_state"] = "completed"
+        output["stage"] = "verify private ownership for document-scoped invoke"
+        require(candidates == 0, "the field unexpectedly had a native child")
+        verify_windows()
+        parameters = {"hwnd": hwnd, "expected_url": url, "max_scan": 300,
+                      "target": {"name": BUTTON, "control_type": "ButtonControl"},
+                      "pattern": "InvokePattern", "method": "Invoke",
+                      "allow_foreground": True, "timeout_ms": 8000}
+        blocked = response_data(await client.call_tool("invoke_pattern", {
+            **parameters, "strict_background": True,
+        }))
+        require(blocked.get("reason") == "background protection unavailable"
+                and blocked.get("execution_state") == "not_started",
+                "strict background did not refuse before dispatch")
+        # Only this externally verified private runner, never the user's desktop.
+        require(verify_windows() == before, "fixture ownership changed")
+        action = response_data(await client.call_tool("invoke_pattern", parameters))
+        worker, tid = verify_worker(action)
+        require(worker is native_worker and tid == native_tid
+                and action.get("ok") and action.get("document_verified_before_call")
+                and not action.get("effect_verified"),
+                f"scoped invoke failed: {action.get('reason')}")
+        output["stage"] = "verify independent effect after one scoped invocation"
+        for _ in range(8):
+            result = response_data(await client.call_tool("invoke_pattern", {
+                "hwnd": hwnd, "expected_url": url,
+                "target": {"name": LABEL, "control_type": "EditControl"},
+                "pattern": "ValuePattern", "method": "Value", "timeout_ms": 8000,
+            }))
+            verify_worker(result)
+            if result.get("result") == str(int(EXPECTED) + 1):
+                require(result.get("document_verified_before_call"), "unscoped verification")
+                break
+            await asyncio.sleep(0.1)
+        else:
+            raise ProbeFailure("fixture did not advance exactly once")
+        output["scoped_action"] = {"strict_refused": True, "document_verified": True,
+                                   "independent_effect": result["result"]}
         output["owned_windows_checked_after"] = len(verify_windows()) + 1
         return data.get("result")
 

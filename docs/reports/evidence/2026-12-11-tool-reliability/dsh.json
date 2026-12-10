@@ -1,0 +1,77 @@
+{
+  "client": "dsh",
+  "cli_path": "D:\\DeepSeek Harness\\resources\\runtime\\cli\\bin\\dsh.cmd",
+  "time": "2026-12-10T16:34:26.456994+00:00",
+  "direct": true,
+  "deployed": true,
+  "exit_code": 0,
+  "accepted_events": true,
+  "pass": true,
+  "events": [
+    {
+      "type": "tool_call",
+      "callId": "call_ddd98723489046508749a7cfac80da42|fc_0218d2b60e9b5294016b1ad480a25487d2b33a822139a6c455",
+      "tool": "mcp__deskweft__read_document",
+      "input": {
+        "expected_url": "https://fixture.invalid/document",
+        "hwnd": 0,
+        "max_elements": 200,
+        "max_scan": 1000,
+        "strict_background": true,
+        "timeout_ms": 3000
+      }
+    },
+    {
+      "type": "tool_result",
+      "callId": "call_ddd98723489046508749a7cfac80da42|fc_0218d2b60e9b5294016b1ad480a25487d2b33a822139a6c455",
+      "status": "completed",
+      "result": {
+        "execution_state": "not_started",
+        "reason": "background protection unavailable"
+      }
+    }
+  ],
+  "cleanup": {
+    "job_assigned": true,
+    "active_processes": 0,
+    "root_pid": 25220
+  },
+  "stdout_truncated": false,
+  "stderr_truncated": false,
+  "diagnostic": null,
+  "schema_defaults": {
+    "max_elements": 200,
+    "timeout_ms": 3000,
+    "max_scan": 1000
+  },
+  "model_route": "existing Codex Responses route",
+  "tool_event_shapes": [
+    {
+      "type": "<redacted>",
+      "callId": "<redacted>",
+      "tool": "mcp__deskweft__read_document",
+      "input": {
+        "expected_url": "https://fixture.invalid/document",
+        "hwnd": 0,
+        "max_elements": 200,
+        "max_scan": 1000,
+        "strict_background": true,
+        "timeout_ms": 3000
+      }
+    },
+    {
+      "type": "<redacted>",
+      "callId": "<redacted>",
+      "status": "completed",
+      "result": {
+        "ok": false,
+        "reason": "background protection unavailable",
+        "detail": "<redacted>",
+        "execution_state": "not_started",
+        "effect_verified": false,
+        "retry_safe": false,
+        "document_verified": false
+      }
+    }
+  ]
+}

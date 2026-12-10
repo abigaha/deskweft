@@ -46,12 +46,18 @@ INSTRUCTIONS = """\
 Use the least intrusive source that covers the request. An authorized export,
 file, CLI or API may answer it without a window. For a desktop task, windows()
 lists visible windows; app_info(hwnd) reports executable and version evidence.
-recall("name@version", max_body_chars=0) lists route summaries. Read the
-selected plan with its returned key and id; its trust rank is not permission.
+Use current identity and a registered, applicable local route before looking
+up alternatives. A missing exact memory is not evidence of missing capability.
+For a concrete gap, recall("name@version", max_body_chars=0) lists summaries.
+Read the selected plan by its returned key and id. Trust rank is not permission.
 
 needs_permission is a tool gate, not foreground protection. A UIA provider can
 activate its window even on a read. Check protection for the actual target and
 method, or obtain authorization for a foreground route before calling it.
+For strict background, pass strict_background=true on tools that expose it.
+The normal service rejects provider calls, capture, messages, launches, and
+screen changes before dispatch in this mode; only native metadata and desktop
+status are supported. Do not retry a blocked call with weaker settings.
   - see(hwnd, native_only=true) lists native children without capturing an
     image or walking UIA. Check native_children_truncated before drawing
     conclusions about a missing or unique control.
@@ -60,7 +66,7 @@ method, or obtain authorization for a foreground route before calling it.
     filter, a wrong window or a missing accessibility flag; it is not proof the
     application has no accessibility.
   - read_document(hwnd, expected_url) checks one exposed document's exact URL
-    before, in and after a text-only UIA snapshot. Use max_elements=0 for
+    around a bounded, text-only UIA read. Use max_elements=0 for
     identity checks only. A miss gives no body; it does not navigate.
   - click/type_text try a native control message when one matches uniquely.
     Other routes need allow_foreground=true, as do key and scroll. A missing,
@@ -75,6 +81,8 @@ method, or obtain authorization for a foreground route before calling it.
   - invoke_pattern(hwnd, pattern, target, method, args) reaches members the
     fixed tools do not cover. Only listed read-only members can pass the gate
     without allow_foreground. A Get prefix is not proof of safety.
+    expected_url optionally scopes exact target resolution to one document;
+    a partial or ambiguous scoped lookup is refused. Verify the effect separately.
   - find_items(hwnd, target, ...) traverses ItemContainer inside one worker
     call, including virtualized items. Use property_id=0/value=null for all.
     Inspect reached_end, read_errors and truncation; pages rescan a live query,
@@ -145,9 +153,20 @@ def _worker_call(action: str, parameters: dict, timeout_ms: int) -> dict:
     return result
 
 
+def _background_block() -> dict:
+    """The production service has no verified protection for provider calls."""
+    return {"ok": False, "reason": "background protection unavailable",
+            "detail": "This service cannot protect this route before dispatch. "
+                      "Use native metadata or another independently verified route; "
+                      "do not retry by dropping strict_background.",
+            "execution_state": "not_started", "effect_verified": False,
+            "retry_safe": False}
+
+
 @mcp.tool
 def open_app(command: StrictStr, args: StrictStr = "", settle: float = 2.5,
-             show: StrictBool = False, accessibility: StrictBool = False) -> dict:
+             show: StrictBool = False, accessibility: StrictBool = False,
+             strict_background: StrictBool = False) -> dict:
     """Start a program and attempt to hide its newly owned windows.
 
     Only windows proven to descend from the new process are hidden, and the
@@ -157,12 +176,16 @@ def open_app(command: StrictStr, args: StrictStr = "", settle: float = 2.5,
     Hiding is attempted after launch, so a transient foreground change remains
     possible. Check visibility_control, hidden_windows[].still_visible and
     foreground samples; they do not prove it never appeared between samples.
+    foreground_restore reports only an attempted restore verified at the end.
+    strict_background=true refuses before launch, even with show=false.
 
     accessibility=True appends Chromium accessibility/occlusion flags. Check
     their actual adoption and the target page's tree for this app version;
     they do not guarantee background actions or complete data. Re-running
     this does not restart a single-instance app, so check its process.
     """
+    if strict_background:
+        return _background_block()
     # settle stays a float for signature compatibility, but a JSON string would
     # reach `time.time() + settle` and raise; reject it as an argument instead.
     if isinstance(settle, bool) or not isinstance(settle, (int, float)) \
@@ -175,10 +198,12 @@ def open_app(command: StrictStr, args: StrictStr = "", settle: float = 2.5,
         command, args, settle=settle, hide_new_windows=not show,
         accessibility=accessibility,
     )
-    if result.get("hidden_windows"):
+    if any(w.get("still_visible") is False and w.get("hide_succeeded")
+           and w.get("window_identity") for w in result.get("hidden_windows", ())):
         result["hint"] = (
-            "Windows are hidden. Use see(hwnd) to inspect one, or reveal(hwnd) "
-            "to show it - reveal moves the foreground and needs the user's authorization."
+            "Only use entries with still_visible=false and a window_identity. "
+            "To show one, pass its HWND and expected_window_identity to reveal "
+            "after authorization; reveal moves the foreground."
         )
     result.setdefault("foreground_before", before)
     result.setdefault("foreground_after", win32.foreground())
@@ -187,12 +212,23 @@ def open_app(command: StrictStr, args: StrictStr = "", settle: float = 2.5,
 
 
 @mcp.tool
-def reveal(hwnd: StrictInt) -> dict:
+def reveal(hwnd: StrictInt, strict_background: StrictBool = False,
+           expected_window_identity: Annotated[StrictStr, Field(min_length=1, max_length=80)] | None = None) -> dict:
     """Put a hidden window on screen. This DOES take the foreground.
 
     This explicitly restores a hidden window. Use the user's existing
     authorization when it covers this action; otherwise ask before calling.
+    strict_background=true refuses.
+    If using a handle returned by open_app, pass its window_identity unchanged
+    as expected_window_identity. This checks the handle and process lifetime
+    before activation; it is not an atomic reservation of the window.
     """
+    if strict_background:
+        return _background_block()
+    if (expected_window_identity is not None
+            and _launch_module.window_identity(hwnd) != expected_window_identity):
+        return {"ok": False, "hwnd": hwnd, "reason": "window identity changed or unavailable",
+                "execution_state": "not_started", "retry_safe": False}
     if not win32.title(hwnd) and not win32.class_name(hwnd):
         return {"ok": False, "reason": "no such window", "detail": f"hwnd {hwnd} is gone"}
     ok = _launch_module.force_foreground(hwnd)
@@ -219,7 +255,8 @@ def windows() -> list[dict]:
 
 @mcp.tool
 def see(hwnd: StrictInt, with_tree: StrictBool = False, timeout_ms: StrictInt = 1500,
-        max_elements: StrictInt = 200, native_only: StrictBool = False):
+        max_elements: StrictInt = 200, native_only: StrictBool = False,
+        strict_background: StrictBool = False):
     """Inspect one window using only the observation route needed.
 
     By default, capture a PrintWindow frame. with_tree=True also queries UIA
@@ -227,11 +264,14 @@ def see(hwnd: StrictInt, with_tree: StrictBool = False, timeout_ms: StrictInt = 
     Alternatively, native_only=True lists just native children in the worker:
     no screenshot or UIA tree. Do not combine it with with_tree=True. Check
     native_children_truncated before using the list to rule out duplicates.
+    strict_background=true permits only this native metadata route.
 
     An empty elements list is not proof the application has no accessibility:
     check timed_out, limit_reached, identity_complete and tree_diagnostics.
     Buttons and editors are often found more reliably through native_children.
     """
+    if strict_background and (not native_only or with_tree):
+        return [TextContent(type="text", text=json.dumps(_background_block()))]
     result = _worker_call("see", {"hwnd": hwnd, "with_tree": with_tree,
                                   "timeout_ms": timeout_ms,
                                   "max_elements": max_elements, "native_only": native_only},
@@ -257,28 +297,36 @@ def see(hwnd: StrictInt, with_tree: StrictBool = False, timeout_ms: StrictInt = 
 def read_document(hwnd: StrictInt,
                   expected_url: Annotated[StrictStr, Field(min_length=1, max_length=4096)],
                   max_elements: Annotated[StrictInt, Field(ge=0, le=1000)] = 200,
-                  timeout_ms: Annotated[StrictInt, Field(ge=1, le=30000)] = 3000) -> dict:
+                  timeout_ms: Annotated[StrictInt, Field(ge=1, le=30000)] = 3000,
+                  max_scan: Annotated[StrictInt, Field(ge=1, le=10000)] = 1000,
+                  strict_background: StrictBool = False) -> dict:
     """Read cached UIA fields from one exposed document at exactly expected_url.
 
     Pass a current HWND and an exact HTTP(S) or file URL, including any fragment.
     The same visible UIA document and URL must match before and after; for
     content reads the cached root URL must match too. A miss or an ambiguity
     returns no content. This is not an atomic browser or DOM snapshot.
-    Use max_elements=0 for identity only. Rows may be offscreen; nested document
+    Use max_elements=0 for identity only. max_scan bounds visited document rows.
+    Rows may be offscreen; nested document
     branches and text from password or unclassified controls are excluded.
     Check truncated and independently verify the required fields and coverage.
     The tool does not open tabs, click or screenshot. A provider may still
     affect focus. foreground_observation is evidence, not protection.
+    strict_background=true refuses this provider call.
     """
+    if strict_background:
+        return {**_background_block(), "document_verified": False}
     with win32.observe_foreground() as observation:
         result = _worker_call("read_document", {"hwnd": hwnd, "expected_url": expected_url,
-                                                "max_elements": max_elements}, timeout_ms)
+                                                "max_elements": max_elements,
+                                                "max_scan": max_scan}, timeout_ms)
     result.setdefault("document_verified", False)
     return {**result, "foreground_observation": observation}
 
 
 @mcp.tool
-def click(hwnd: StrictInt, target: Target = "", allow_foreground: StrictBool = False) -> dict:
+def click(hwnd: StrictInt, target: Target = "", allow_foreground: StrictBool = False,
+          strict_background: StrictBool = False) -> dict:
     """Click one uniquely named control or exact composite selector.
 
     A uniquely matching native control takes a window message (measured 0.0 ms,
@@ -287,15 +335,19 @@ def click(hwnd: StrictInt, target: Target = "", allow_foreground: StrictBool = F
     allow_foreground=true, which the user must agree to first.
 
     A missing, ambiguous or incompletely read target is refused: nothing is
-    sent and the window centre is never clicked.
+    sent and the window centre is never clicked. strict_background=true
+    refuses both message and provider routes before dispatch.
     """
+    if strict_background:
+        return _background_block()
     return _worker_call("click", {"hwnd": hwnd, "target": target,
                                   "allow_foreground": allow_foreground}, 8000)
 
 
 @mcp.tool
 def type_text(hwnd: StrictInt, target: Target = "", text: StrictStr = "",
-              allow_foreground: StrictBool = False) -> dict:
+              allow_foreground: StrictBool = False,
+              strict_background: StrictBool = False) -> dict:
     """Write text into one uniquely named control or exact composite selector.
 
     A uniquely matching native editor takes WM_SETTEXT and is verified by
@@ -303,35 +355,45 @@ def type_text(hwnd: StrictInt, target: Target = "", text: StrictStr = "",
     else needs allow_foreground=true, exactly like click(). A readback that
     differs is reported as "text readback mismatch", and an unreadable value as
     verification_reason="readback unavailable" - neither is "nothing written".
+    strict_background=true refuses before any write.
     """
+    if strict_background:
+        return _background_block()
     return _worker_call("type_text", {"hwnd": hwnd, "target": target, "text": text,
                                       "allow_foreground": allow_foreground}, 8000)
 
 
 @mcp.tool
-def key(hwnd: StrictInt, keys: StrictStr = "", allow_foreground: StrictBool = False) -> dict:
+def key(hwnd: StrictInt, keys: StrictStr = "", allow_foreground: StrictBool = False,
+        strict_background: StrictBool = False) -> dict:
     """Send keystrokes such as "Ctrl+s" or "Enter".
 
     Keyboard focus belongs to the foreground window, so this needs the user's
     permission and returns needs_permission until allow_foreground=true. Even
     then the target must be the foreground window and on screen, or nothing is
     sent - keystrokes would land in whatever is really in front.
+    strict_background=true refuses before sending anything.
     """
+    if strict_background:
+        return _background_block()
     return _worker_call("key", {"hwnd": hwnd, "keys": keys,
                                 "allow_foreground": allow_foreground}, 8000)
 
 
 @mcp.tool
 def scroll(hwnd: StrictInt, target: Target = "", direction: StrictStr = "down",
-           allow_foreground: StrictBool = False) -> dict:
+           allow_foreground: StrictBool = False,
+           strict_background: StrictBool = False) -> dict:
     """Scroll one control with UIA's ScrollPattern.
 
     direction is "up" or "down"; the call uses the documented ScrollAmount pair,
     reports the provider's own return value, and compares the scroll position
     before and after. An unchanged position is a failure, not a success. Win32
     controls with no ScrollPattern can only move with the mouse wheel, which
-    this tool does not do.
+    this tool does not do. strict_background=true refuses before dispatch.
     """
+    if strict_background:
+        return _background_block()
     return _worker_call("scroll", {"hwnd": hwnd, "target": target,
                                    "direction": direction,
                                    "allow_foreground": allow_foreground}, 8000)
@@ -356,7 +418,7 @@ def app_info(hwnd: StrictInt) -> dict:
 def find_items(hwnd: StrictInt, target: Target = "", property_id: StrictInt = 0,
                value: StrictBool | StrictInt | Annotated[float, Field(strict=True, allow_inf_nan=False)] | StrictStr | None = None,
                start_index: StrictInt = 0, max_items: StrictInt = 100,
-               timeout_ms: StrictInt = 8000) -> dict:
+               timeout_ms: StrictInt = 8000, strict_background: StrictBool = False) -> dict:
     """Query ItemContainer with NULL start and worker-local element continuation.
 
     property_id=0/value=null enumerates all; otherwise pass a property ID and
@@ -373,7 +435,10 @@ def find_items(hwnd: StrictInt, target: Target = "", property_id: StrictInt = 0,
     read_errors and result_truncated. COM references stay in the worker; this
     tool requests no Realize, selection, scrolling or focus operation.
     The parent deadline can discard a stuck worker; timeout state is unknown.
+    strict_background=true refuses even this provider query.
     """
+    if strict_background:
+        return _background_block()
     return _worker_call("find_items", {"hwnd": hwnd, "target": target,
                         "property_id": property_id, "value": value,
                         "start_index": start_index, "max_items": max_items,
@@ -384,7 +449,10 @@ def find_items(hwnd: StrictInt, target: Target = "", property_id: StrictInt = 0,
 def invoke_pattern(hwnd: StrictInt, pattern: StrictStr, target: Target,
                    method: StrictStr, args: list | None = None,
                    allow_foreground: StrictBool = False,
-                   timeout_ms: StrictInt = 8000) -> dict:
+                   timeout_ms: StrictInt = 8000,
+                   expected_url: Annotated[StrictStr, Field(min_length=1, max_length=4096)] | None = None,
+                   max_scan: Annotated[StrictInt, Field(ge=1, le=10000)] = 1000,
+                   strict_background: StrictBool = False) -> dict:
     """Read or call one public UIA pattern member on a uniquely named control.
 
     method is a public member path: "Value", "GetSelection",
@@ -406,12 +474,23 @@ def invoke_pattern(hwnd: StrictInt, pattern: StrictStr, target: Target,
     called. Results are plain data: a TextRange becomes bounded text, a Control
     becomes its metadata, and an unsupported object is reported as
     result unsupported rather than silently succeeding.
+
+    expected_url scopes lookup and the pre-call identity check to one
+    exposed document at this exact URL, including the fragment. target=""
+    means that document root; a non-empty target must be unique within the
+    scan budget (max_scan). Control arguments are not supported in this
+    route. Verify effects independently; the check is not atomic navigation.
+    strict_background=true refuses provider calls, even with permission.
     """
+    if strict_background:
+        return _background_block()
+    scope = ({"expected_url": expected_url, "max_scan": max_scan}
+             if expected_url is not None else {})
     return _worker_call("invoke_pattern",
                         {"hwnd": hwnd, "pattern": pattern, "target": target,
                          "method": method, "args": args,
                          "allow_foreground": allow_foreground,
-                         "timeout_ms": timeout_ms},
+                         "timeout_ms": timeout_ms, **scope},
                         timeout_ms)
 
 
@@ -420,7 +499,7 @@ def post_message(hwnd: StrictInt, msg: StrictInt, wparam: StrictInt = 0,
                  lparam: StrictInt = 0, allow_unsafe: StrictBool = False,
                  allow_foreground: StrictBool = False, wait: StrictBool = True,
                  timeout_ms: StrictInt = 1000, text: StrictStr | None = None,
-                 max_chars: StrictInt = 4096) -> dict:
+                 max_chars: StrictInt = 4096, strict_background: StrictBool = False) -> dict:
     """Send one window message: bounded sync, async queueing, or managed text.
 
     wait=true uses SendMessageTimeoutW and reports delivery="returned" with the
@@ -440,8 +519,11 @@ def post_message(hwnd: StrictInt, msg: StrictInt, wparam: StrictInt = 0,
     WM_MOUSEWHEEL and WM_KEYDOWN are no-pointer messages that still click and
     type. Mouse parameters follow the Win32 convention: button messages use
     client coordinates, WM_MOUSEWHEEL uses screen coordinates and a signed wheel
-    delta in the high word of wparam.
+    delta in the high word of wparam. strict_background=true refuses before
+    sending a message, even for a getter.
     """
+    if strict_background:
+        return _background_block()
     with win32.observe_foreground() as observation:
         result = win32.post_message(hwnd, msg, wparam, lparam, allow_unsafe,
                                     allow_foreground, wait, timeout_ms, text, max_chars)
@@ -559,7 +641,8 @@ def forget(app: StrictStr, version: StrictStr | None, plan_id: StrictStr = "",
 
 @mcp.tool
 def private_desktop(action: StrictStr, name: StrictStr = "",
-                    allow_foreground: StrictBool = False) -> dict:
+                    allow_foreground: StrictBool = False,
+                    strict_background: StrictBool = False) -> dict:
     """Create or inspect a private desktop, or switch to it on request.
 
     A private desktop is a separate screen: a program started on it does not
@@ -576,10 +659,13 @@ def private_desktop(action: StrictStr, name: StrictStr = "",
     allow_foreground=true. The result always reports `visible_desktop` as the
     desktop that actually receives input, never what this call hoped for - a
     refused switch says so and names where the screen really is.
+    strict_background=true permits status only.
 
     Switching desktops is not a sandbox: a program on another desktop still runs
     with your rights, and anything it writes is still written.
     """
+    if strict_background and action != "status":
+        return _background_block()
     before = win32.foreground()
     if action == "status":
         result = _desktop_session.status()

@@ -1,0 +1,170 @@
+[
+  {
+    "attempt": "deskweft-acceptance-20261211-final-29288",
+    "client": "codex",
+    "time": "2026-12-10T16:12:40.958080+00:00",
+    "direct": true,
+    "deployed": true,
+    "exit_code": 1,
+    "accepted_events": false,
+    "pass": false,
+    "cleanup": {
+      "job_assigned": true,
+      "active_processes": 0,
+      "root_pid": 28956
+    },
+    "diagnostic": "model authentication rejected",
+    "terminal": {}
+  },
+  {
+    "attempt": "deskweft-acceptance-20261211-final-29288",
+    "client": "dsh",
+    "time": "2026-12-10T16:12:21.617670+00:00",
+    "direct": true,
+    "deployed": true,
+    "exit_code": 1,
+    "accepted_events": false,
+    "pass": false,
+    "cleanup": {
+      "job_assigned": true,
+      "active_processes": 0,
+      "root_pid": 33884
+    },
+    "diagnostic": "no acceptable call/result pair",
+    "terminal": {
+      "kind": "error",
+      "code": "MISSING_CREDENTIAL"
+    }
+  },
+  {
+    "attempt": "deskweft-acceptance-20261211-inherited",
+    "client": "codex",
+    "time": "2026-12-10T16:17:38.831307+00:00",
+    "direct": true,
+    "deployed": true,
+    "exit_code": "timeout",
+    "accepted_events": false,
+    "pass": false,
+    "cleanup": {
+      "job_assigned": true,
+      "active_processes": 0,
+      "root_pid": 33872
+    },
+    "diagnostic": "model inaccessible",
+    "terminal": {}
+  },
+  {
+    "attempt": "deskweft-acceptance-20261211-route-recovery",
+    "client": "codex",
+    "time": "2026-12-10T16:22:20.644224+00:00",
+    "direct": true,
+    "deployed": true,
+    "exit_code": 0,
+    "accepted_events": false,
+    "pass": false,
+    "cleanup": {
+      "job_assigned": true,
+      "active_processes": 0,
+      "root_pid": 28984
+    },
+    "diagnostic": "no acceptable call/result pair",
+    "terminal": {}
+  },
+  {
+    "attempt": "deskweft-acceptance-20261211-route-recovery",
+    "client": "dsh",
+    "time": "2026-12-10T16:22:18.717606+00:00",
+    "direct": true,
+    "deployed": true,
+    "exit_code": 0,
+    "accepted_events": false,
+    "pass": false,
+    "cleanup": {
+      "job_assigned": true,
+      "active_processes": 0,
+      "root_pid": 28512
+    },
+    "diagnostic": "no acceptable call/result pair",
+    "terminal": {
+      "kind": "completed"
+    },
+    "model_route": "existing Codex Responses route"
+  },
+  {
+    "attempt": "deskweft-acceptance-20261211-final-route",
+    "client": "dsh",
+    "time": "2026-12-10T16:28:27.071062+00:00",
+    "direct": true,
+    "deployed": true,
+    "exit_code": "timeout",
+    "accepted_events": false,
+    "pass": false,
+    "cleanup": {
+      "job_assigned": true,
+      "active_processes": 0,
+      "root_pid": 32808
+    },
+    "diagnostic": "no acceptable call/result pair",
+    "terminal": {},
+    "model_route": "existing Codex Responses route"
+  },
+  {
+    "attempt": "deskweft-acceptance-20261211-dsh-exact",
+    "client": "dsh",
+    "time": "2026-12-10T16:31:54.662565+00:00",
+    "direct": true,
+    "deployed": true,
+    "exit_code": 0,
+    "accepted_events": false,
+    "pass": false,
+    "cleanup": {
+      "job_assigned": true,
+      "active_processes": 0,
+      "root_pid": 23964
+    },
+    "diagnostic": "no acceptable call/result pair",
+    "terminal": {
+      "kind": "completed"
+    },
+    "model_route": "existing Codex Responses route"
+  },
+  {
+    "attempt": "deskweft-acceptance-20261211-final-validated",
+    "client": "claude",
+    "time": "2026-12-10T16:33:45.479597+00:00",
+    "direct": true,
+    "deployed": true,
+    "exit_code": 0,
+    "accepted_events": false,
+    "pass": false,
+    "cleanup": {
+      "job_assigned": true,
+      "active_processes": 0,
+      "root_pid": 26744
+    },
+    "diagnostic": "no acceptable call/result pair",
+    "terminal": {},
+    "stdout_truncated": false,
+    "stderr_truncated": false
+  },
+  {
+    "attempt": "deskweft-acceptance-20261211-claude-sentinel-once",
+    "client": "claude",
+    "time": "2026-12-10T16:37:53.972714+00:00",
+    "direct": true,
+    "deployed": true,
+    "exit_code": 1,
+    "accepted_events": false,
+    "pass": false,
+    "cleanup": {
+      "job_assigned": true,
+      "active_processes": 0,
+      "root_pid": 33124
+    },
+    "diagnostic": "no acceptable call/result pair",
+    "terminal": {},
+    "stdout_truncated": false,
+    "stderr_truncated": false,
+    "assistant_reason_markers": []
+  }
+]

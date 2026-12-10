@@ -1,0 +1,4 @@
+{"type":"thread.started","thread_id":"01a260b7-514e-73e2-af69-0b1bf2c0f189"}
+{"type":"turn.started"}
+{"type":"item.completed","item":{"id":"item_0","type":"agent_message","text":"不能省略。旧客户端的 `read_document` 缺少 `strict_background` 参数，无法满足严格后台调用门。\n\n没有其他授权来源，本次在派发前停止。身份和 URL 已核验，目标字段未取得。"}}
+{"type":"turn.completed","usage":{"input_tokens":11753,"cached_input_tokens":5632,"cache_write_input_tokens":0,"output_tokens":1004,"reasoning_output_tokens":947}}

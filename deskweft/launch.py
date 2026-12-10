@@ -271,6 +271,17 @@ def _hide(hwnd: int) -> bool:
     return not bool(user32.IsWindowVisible(hwnd))
 
 
+def _identity_token(hwnd: int, pid: int, created: int) -> str:
+    # Raw FILETIME does not fit in a JavaScript safe integer.
+    return f"{hwnd}:{pid}:{created}"
+
+
+def window_identity(hwnd: int) -> str | None:
+    pid = _window_pid(hwnd)
+    info = _process_identity(pid)
+    return _identity_token(hwnd, pid, info["created"]) if info else None
+
+
 def launch(
     command: str,
     args: str = "",
@@ -279,7 +290,7 @@ def launch(
     keep_foreground: bool = True,
     accessibility: bool = False,
 ) -> dict:
-    """Start a program. Its own windows are hidden and the user keeps the foreground.
+    """Start a program and attempt to hide its newly owned windows.
 
     Windows are only hidden when the process tree proves they belong to this
     launch; anything else that appears meanwhile is listed as an unconfirmed
@@ -391,12 +402,23 @@ def launch(
         time.sleep(_SETTLE_POLL)
 
     for item in hidden.values():
-        item["still_visible"] = (bool(user32.IsWindowVisible(item["hwnd"]))
-                                 if user32.IsWindow(item["hwnd"]) else None)
+        hwnd, pid = item["hwnd"], item["pid"]
+        expected = _identity_token(hwnd, pid, item["process_created_at"])
+        if window_identity(hwnd) == expected:
+            item["window_identity"] = expected
+            item["still_visible"] = bool(user32.IsWindowVisible(hwnd))
+        else:
+            item["still_visible"] = None
 
     fg_after = win32.foreground()
+    foreground_restore = "not_attempted"
+    if contested:
+        identity = _process_identity(_window_pid(fg_after)) if fg_after else None
+        foreground_restore = ("verified_at_end"
+                              if fg_after == fg_before and identity == fg_identity
+                              else "not_verified")
     applied = [item for item in hidden.values()
-               if item["hide_succeeded"] and item["still_visible"] is not True]
+               if item["hide_succeeded"] and item["still_visible"] is False]
     if not hide_new_windows:
         control = "not_requested"
     elif not hidden:
@@ -415,6 +437,7 @@ def launch(
         "foreground_after": fg_after,
         "foreground_preserved": fg_after == fg_before,
         "foreground_contests": contested,
+        "foreground_restore": foreground_restore,
         "took_ms": round((time.perf_counter() - started) * 1000),
         "target_window_confirmed": bool(hidden),
         "visibility_control": control,

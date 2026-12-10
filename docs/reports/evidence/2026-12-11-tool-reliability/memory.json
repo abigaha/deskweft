@@ -1,0 +1,17 @@
+{
+  "key": "msedge@158.0.4370.61",
+  "id": "isolated-document-scoped-action",
+  "summary": "条件：独占私有桌面/临时配置、已验证 HWND 与精确 URL、已授权夹具动作。首调：read_document 读一字段；根/宿主不足才 invoke_pattern(expected_url,max_scan)。别重试：生产 strict_background 拒绝、控件歧义或版本/身份未核对时不降级。只有隔离、注册、文档或定位依据有变化才再试。",
+  "cost": "先一字段、一动作及独立读回；算入私有进程和 worker 的核验、启动及清理，不与现有用户会话的成本混算。",
+  "uses_foreground": true,
+  "reviewed": false,
+  "proven": false,
+  "rank": 0,
+  "revision": "573f19b7291a5587b9f8e06f10849716da4a9e2f8e8fd92ef50d4b2efe4b9a28",
+  "body": "## 目标\n在离线夹具中验证精确文档内唯一控件的一次 UIA 操作和独立效果读回。\n## 环境与适用条件\nEdge 158.0.4370.61，私有非输入桌面、临时配置和合成页。调用前核对实际窗口和工作器桌面、进程归属、保护、授权及客户端 schema。\n## 已验证步骤\nread_document(hwnd,expected_url,max_elements) 验证身份、错误片段和单字段。若当前内容 HWND/根方案无法解决定位，用 invoke_pattern(expected_url,max_scan) 查合成文档内的唯一控件，动作后独立读取字段验证只动一次。\n## 已尝试但失败\n生产 strict_background=true 必须在派发前拒绝 provider；不要去除该参数重试。经验不授权操作真正用户会话。\n## 实测记录\n仓库 tests/live_edge_field.py 的私有 Edge 夹具：字段 93、一次 Invoke 后 94，Job 归零。日志中的无焦点事件仅为观测，并非生产防护。\n报告与去敏证据见 docs/reports/2026-12-11-tool-reliability.md 和 docs/reports/evidence/2026-12-11-tool-reliability/edge.json。\n## 未解决\n没有验证在用户已有会话上提供实时强防抢焦；MCP 也不确保每个遮挡窗口都暴露文档。\n## 未试方向\n只有同轮新保护证据或实际候选/工具条件变化时复验；无合格路线仅返回已验证范围和缺口。\n## 更新记录\n记录工具通用夹具成功条件、生产拒绝以及不适用范围。",
+  "truncated": false,
+  "body_offset": 0,
+  "body_total_chars": 713,
+  "next_body_offset": null,
+  "verified_readback": true
+}

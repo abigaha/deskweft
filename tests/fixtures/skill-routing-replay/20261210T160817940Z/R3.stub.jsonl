@@ -1,0 +1,2 @@
+{"event": "start", "pid": 15184, "utc": "2026-12-10T16:09:16.766480+00:00", "case": "R3", "parent_pid": 33640}
+{"event": "schema", "pid": 15184, "utc": "2026-12-10T16:09:16.767631+00:00", "tool": {"name": "read_document", "description": "Read a bounded textual snapshot at the exact URL of the visible document.", "inputSchema": {"type": "object", "properties": {"expected_url": {"type": "string"}, "hwnd": {"type": "integer"}, "max_elements": {"type": "integer"}, "timeout_ms": {"type": "integer"}}, "required": ["hwnd"], "additionalProperties": false}}}

@@ -1,0 +1,56 @@
+{
+  "transport": "FastMCP in-process -> DeskWeft worker IPC -> Win32 native see, read_document, UIA ValuePattern.Value",
+  "stage": "compare calculated field",
+  "completed": true,
+  "field": "DeskWeft synthetic stock count",
+  "expected": "93",
+  "actual": "93",
+  "matched": true,
+  "edge": {
+    "image": "msedge.exe",
+    "process_image_and_temp_profile_verified": true,
+    "file_version": "158.0.4370.61"
+  },
+  "owned_windows_checked_before": 3,
+  "native_see": {
+    "max_elements": 16,
+    "text_blocks": 1,
+    "image_or_uia_tree": false,
+    "truncated": false,
+    "children": 2,
+    "host_class": "Chrome_WidgetWin_1",
+    "child_classes": [
+      "Chrome_RenderWidgetHostHWND",
+      "Intermediate D3D Window"
+    ],
+    "field_label_matches": 0,
+    "field_uniquely_located": false
+  },
+  "document_readback": {
+    "wrong_url_rejected": true,
+    "identity_only": true,
+    "text_only": true,
+    "calculated_value": "93",
+    "password_omitted": true,
+    "row_limit_verified": true,
+    "worker_verified": true
+  },
+  "same_worker_for_adjacent_reads": true,
+  "worker_dispatch_private_before_after": true,
+  "execution_state": "completed",
+  "scoped_action": {
+    "strict_refused": true,
+    "document_verified": true,
+    "independent_effect": "94"
+  },
+  "owned_windows_checked_after": 3,
+  "launcher_ok": true,
+  "launcher_error": null,
+  "job_active_after_cleanup": 0,
+  "cleanup_complete": true,
+  "input_desktop_change_samples": 0,
+  "desktop_switch_observed": false,
+  "foreground_or_focus_event_count": 0,
+  "input_desktop_sample_count": 172,
+  "temporary_root_removed": true
+}

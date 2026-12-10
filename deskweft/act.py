@@ -20,6 +20,7 @@ from __future__ import annotations
 import inspect
 import time
 
+from comtypes import COMError
 from windows_mcp.uia import Click, ControlFromHandle, SendKeys, SetCursorPos
 from windows_mcp.uia.enums import ScrollAmount
 from windows_mcp.uia.patterns import PatternConstructors, TextRange
@@ -922,7 +923,8 @@ def _pattern_id_hint(pattern: str) -> dict:
 def invoke_pattern(hwnd: int, pattern: str, target: str | dict,
                    method: str, args: list | None = None,
                    allow_foreground: bool = False,
-                   timeout_ms: int = 8000) -> dict:
+                   timeout_ms: int = 8000,
+                   expected_url: str | None = None, max_scan: int = 1000) -> dict:
     """Read or call one public UIA pattern member on a uniquely identified control.
 
     `method` is a public member path such as "Value" or
@@ -933,7 +935,8 @@ def invoke_pattern(hwnd: int, pattern: str, target: str | dict,
     target="" means the window's root element. Any other target is resolved in
     the same thread against a complete tree: exact AutomationId then exact name
     for strings, or every supplied selector field matched exactly;
-    a miss, a tie or an incomplete tree refuses before the provider is touched.
+    a miss, a tie or an incomplete tree refuses before calling the member.
+    expected_url limits lookup to the one verified document instead.
     """
     before = win32.foreground()
     started = time.perf_counter()
@@ -955,6 +958,8 @@ def invoke_pattern(hwnd: int, pattern: str, target: str | dict,
     if bad_args:
         return _fail("invalid arguments", bad_args, before)
     args = [] if args is None else args
+    if expected_url is not None and any(_is_control_argument(arg) for arg in args):
+        return _fail("invalid arguments", "control arguments are not document-scoped", before)
     try:
         parts = _identifiers(method)
     except ValueError as error:
@@ -966,7 +971,9 @@ def invoke_pattern(hwnd: int, pattern: str, target: str | dict,
     canonical = tree._KNOWN.get(pattern.casefold())
     read_only = canonical is not None and method in _READ_ONLY_MEMBERS.get(
         canonical[0], set())
-    is_action = parts[-1] in _ACTION_METHODS
+    is_action = (parts[-1] in _ACTION_METHODS
+                 or (canonical and (canonical[0], method) ==
+                     ("ScrollItemPattern", "ScrollIntoView")))
 
     # Arguments are the caller's own mistake; report that before asking for
     # permission to do something it could never legally do anyway.
@@ -1008,7 +1015,17 @@ def invoke_pattern(hwnd: int, pattern: str, target: str | dict,
         return result
 
     # Resolve the target in this thread, before anything is called.
-    if target == "":
+    verify_document = None
+    if expected_url is not None:
+        from . import document
+
+        try:
+            el, verify_document = document.resolve_target(hwnd, expected_url, target, max_scan)
+        except document.DocumentUnavailable as error:
+            return _fail(str(error), "could not resolve a unique document target", before)
+        except (COMError, OSError, ValueError) as error:
+            return _fail("document provider error", type(error).__name__, before, state="unknown")
+    elif target == "":
         try:
             el = ControlFromHandle(hwnd)
         except Exception as error:
@@ -1048,6 +1065,14 @@ def invoke_pattern(hwnd: int, pattern: str, target: str | dict,
     if declared and args:
         return _fail("invalid arguments", f"{last} is a property and takes no arguments",
                      before)
+
+    if verify_document is not None:
+        try:
+            verify_document()
+        except document.DocumentUnavailable as error:
+            return _fail(str(error), "document target changed before the member call", before)
+        except (COMError, OSError, ValueError) as error:
+            return _fail("document provider error", type(error).__name__, before, state="unknown")
 
     try:
         if declared:
@@ -1098,6 +1123,8 @@ def invoke_pattern(hwnd: int, pattern: str, target: str | dict,
     out["result"] = projected
     out["result_truncated"] = budget.truncated
     out["effect_verified"] = False
+    if verify_document is not None:
+        out["document_verified_before_call"] = True
     if possibly_truncated:
         out["possibly_truncated"] = True
     return out
