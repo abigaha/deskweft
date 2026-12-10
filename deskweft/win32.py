@@ -4,14 +4,26 @@ from __future__ import annotations
 
 import ctypes
 import os
+import threading
 import time
+from contextlib import contextmanager
 from ctypes import wintypes
+
+import win32gui
 from windows_mcp.uia import ControlFromHandle, Control
 
 user32 = ctypes.WinDLL("user32", use_last_error=True)
 gdi32 = ctypes.WinDLL("gdi32", use_last_error=True)
 
 user32.GetForegroundWindow.restype = wintypes.HWND
+_WINEVENTPROC = ctypes.WINFUNCTYPE(
+    None, wintypes.HANDLE, wintypes.DWORD, wintypes.HWND, wintypes.LONG,
+    wintypes.LONG, wintypes.DWORD, wintypes.DWORD)
+user32.SetWinEventHook.argtypes = [wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE,
+                                  _WINEVENTPROC, wintypes.DWORD, wintypes.DWORD, wintypes.DWORD]
+user32.SetWinEventHook.restype = wintypes.HANDLE
+user32.UnhookWinEvent.argtypes = [wintypes.HANDLE]
+user32.UnhookWinEvent.restype = wintypes.BOOL
 user32.GetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
 user32.GetClassNameW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
 user32.EnumWindows.argtypes = [ctypes.c_void_p, wintypes.LPARAM]
@@ -417,6 +429,56 @@ def _foreground_fields(before: int) -> dict:
     after = foreground()
     return {"foreground_before": before, "foreground_after": after,
             "foreground_changed": before != after}
+
+
+@contextmanager
+def observe_foreground():
+    """Observe foreground WinEvents during a call, without preventing activation."""
+    events = []
+    ready, stop = threading.Event(), threading.Event()
+    installed, drained = threading.Event(), threading.Event()
+    limit = 32
+
+    @_WINEVENTPROC
+    def capture(_hook, _event, hwnd, _object, _child, tid, when):
+        if len(events) <= limit:
+            events.append({"hwnd": hwnd, "thread_id": tid, "event_time_ms": when})
+
+    def pump():
+        # OUTOFCONTEXT hooks require a message pump on their registering thread.
+        event = 3  # EVENT_SYSTEM_FOREGROUND
+        hook = None
+        complete = False
+        try:
+            hook = user32.SetWinEventHook(event, event, None, capture, 0, 0, 0)
+            if not hook:
+                return
+            installed.set()
+            ready.set()
+            while not stop.wait(0.005):
+                if win32gui.PumpWaitingMessages():
+                    return
+            complete = not win32gui.PumpWaitingMessages()
+        finally:
+            if hook and user32.UnhookWinEvent(hook) and complete:
+                drained.set()
+            ready.set()
+
+    observation = {"scope": "caller_desktop_during_call"}
+    thread = threading.Thread(target=pump, daemon=True)
+    try:
+        thread.start()
+    except RuntimeError:
+        thread = None
+    available_at_start = bool(thread and ready.wait(0.25) and installed.is_set())
+    try:
+        yield observation
+    finally:
+        stop.set()
+        if thread:
+            thread.join(0.25)
+        observation.update(available=available_at_start and drained.is_set(),
+                           events=events[:limit], truncated=len(events) > limit)
 
 
 def _fail(reason: str, detail: str, before: int, *, state: str = "not_started",

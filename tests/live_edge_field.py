@@ -9,6 +9,7 @@ from shutil import rmtree
 import subprocess
 import sys
 from tempfile import gettempdir, mkdtemp
+from time import sleep
 
 import psutil
 import win32api
@@ -20,10 +21,12 @@ import private_desktop as desktop
 from qq_private_probe import load_runtime, response_data
 
 LABEL, TITLE, EXPECTED = "DeskWeft synthetic stock count", "DeskWeft offline stock fixture", "93"
+PASSWORD_FIXTURE = "deskweft-test-mask-never-return"
 NATIVE_LIMIT = 16
 PAGE = f"""<!doctype html><meta charset=utf-8>
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; form-action 'none'">
 <input id="stock" aria-label="{LABEL}" value="not-computed" readonly>
+<input aria-label="Synthetic password fixture" type="password" value="{PASSWORD_FIXTURE}">
 <script>document.getElementById('stock').defaultValue = 7 * 15 - 12;
 document.title = '{TITLE}';</script>"""
 
@@ -37,7 +40,7 @@ def require(ok, reason):
         raise ProbeFailure(reason)
 
 
-async def read_field(root, identity, output):
+async def read_field(root, identity, output, url):
     runtime = load_runtime(REPO)
     expected = identity["current_desktop"]
     output["stage"] = "locate owned window"
@@ -115,6 +118,43 @@ async def read_field(root, identity, output):
                                 "child_classes": sorted(set(before.values())), "field_label_matches": candidates,
                                 "field_uniquely_located": candidates == 1}
 
+        output["stage"] = "document identity and bounded content"
+        for requested_url, limit in ((url + "#wrong", 200), (url, 0), (url, 1), (url, 200)):
+            reply = await client.call_tool("read_document", {
+                "hwnd": hwnd, "expected_url": requested_url, "max_elements": limit,
+                "timeout_ms": 8000,
+            })
+            require([block.type for block in reply.content] == ["text"], "document is text only")
+            snapshot = response_data(reply)
+            worker, tid = verify_worker(snapshot)
+            require(worker is native_worker and tid == native_tid, "document worker changed")
+            evidence = snapshot.get("foreground_observation", {})
+            require(evidence.get("available") and not evidence.get("truncated"),
+                    "foreground observer unavailable")
+            if requested_url != url:
+                require(snapshot.get("reason") == "document URL mismatch"
+                        and not snapshot.get("document_verified") and "elements" not in snapshot,
+                        f"wrong page did not fail closed: {snapshot.get('reason')}")
+            else:
+                require(snapshot.get("document_verified") and snapshot.get("document_url") == url,
+                        f"fixture document URL not verified: {snapshot.get('reason')}")
+                if limit == 0:
+                    require("elements" not in snapshot, "identity probe returned body")
+                elif limit == 1:
+                    require(snapshot["truncated"] and len(snapshot["elements"]) <= 1,
+                            "small response limit not enforced")
+                else:
+                    require(not snapshot["truncated"] and any(
+                        element.get("name") == LABEL and element.get("value") == EXPECTED
+                        for element in snapshot["elements"]), "document field missing or different")
+                    require(PASSWORD_FIXTURE not in reply.content[0].text
+                            and all(row.get("name") != "Synthetic password fixture"
+                                    for row in snapshot["elements"]), "password row returned")
+        output["document_readback"] = {"wrong_url_rejected": True, "identity_only": True,
+                                       "text_only": True, "calculated_value": EXPECTED,
+                                       "password_omitted": True, "row_limit_verified": True,
+                                       "worker_verified": True}
+
         output["stage"] = "invoke_pattern"
         data = response_data(await client.call_tool("invoke_pattern", {
             "hwnd": hwnd, "target": {"name": LABEL, "control_type": "EditControl"},
@@ -141,7 +181,7 @@ def run_child(exe, name, out):
     except OSError:
         print(json.dumps({"completed": False, "stage": "create runner result"}))
         return 1
-    output = {"transport": "FastMCP in-process -> DeskWeft worker IPC -> Win32 native see, then UIA ValuePattern.Value",
+    output = {"transport": "FastMCP in-process -> DeskWeft worker IPC -> Win32 native see, read_document, UIA ValuePattern.Value",
               "stage": "private runner preflight", "completed": False,
               "field": LABEL, "expected": EXPECTED, "actual": None, "matched": False}
     try:
@@ -175,7 +215,7 @@ def run_child(exe, name, out):
         words = version["FileVersionMS"], version["FileVersionLS"]
         output["edge"] = {"image": "msedge.exe", "process_image_and_temp_profile_verified": True,
                           "file_version": ".".join(str(x) for w in words for x in (w >> 16, w & 0xffff))}
-        actual = asyncio.run(read_field(root, identity, output))
+        actual = asyncio.run(read_field(root, identity, output, page.as_uri()))
         if isinstance(actual, str) and (actual == "not-computed" or actual.isascii() and actual.isdecimal()):
             output["actual"] = actual
         output["stage"] = "compare calculated field"
@@ -214,6 +254,21 @@ def launch_probe(exe, root):
     return data
 
 
+def remove_owned_root(root, base, identity):
+    for delay in (0, 0.1, 0.2, 0.4, 0.8):
+        if delay:
+            sleep(delay)
+        require(root.resolve(strict=True) == root and root.parent == base
+                and os.path.samestat(identity, root.stat()), "temporary root changed")
+        try:
+            rmtree(root)
+            return None
+        except OSError as error:
+            if getattr(error, "winerror", None) != 32:
+                return type(error).__name__
+    return "sharing violation"
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--exe", type=Path, default=Path(os.environ["ProgramFiles(x86)"]) /
@@ -232,9 +287,9 @@ def main():
     require(root.resolve(strict=True) == root and root.parent == base, "unexpected temporary root")
     uia = launch_probe(exe, root)
     if uia["cleanup_complete"]:
-        require(root.resolve(strict=True) == root and root.parent == base and os.path.samestat(identity, root.stat()),
-                "temporary root changed")
-        rmtree(root)
+        failure = remove_owned_root(root, base, identity)
+        if failure:
+            uia["temporary_root_error"] = failure
     uia["temporary_root_removed"] = not root.exists()
     print(json.dumps(uia, indent=2))
     passed = (uia["launcher_ok"] and uia["cleanup_complete"] and uia["temporary_root_removed"]

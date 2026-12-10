@@ -7,7 +7,7 @@ SKILL.md 给出可执行的操作卡和决策闭环，本文件补充参数边�
 示例里的 `123456` / `123457` 必须换成现场已核对的 HWND；示例不代表该窗口一定暴露
 对应能力。
 
-## 一、本仓库工具契约清单（18 个，客户端以实际注册为准）
+## 一、本仓库工具契约清单（19 个，客户端以实际注册为准）
 
 安装中的旧服务或未重载客户端可能少于此清单。先读现场工具名与 schema，区分“源码已有、
 当前客户端未注册”和“工具尚未实现”；未注册时记部署/能力缺口，不编造调用。
@@ -18,6 +18,7 @@ SKILL.md 给出可执行的操作卡和决策闭环，本文件补充参数边�
 | `windows()` | 列出可见顶层窗口：hwnd、标题、类、pid、rect、foreground | 否 |
 | `app_info(hwnd)` | exe、版本及版本证据来源 | 否 |
 | `see(hwnd, ...)` | 默认截图；`native_only=true` 仅列原生子窗口；`with_tree=true` 返回图、UIA 树、原生子窗口及诊断 | 不主动激活；涉及 UIA provider 时仍须核对副作用/保护 |
+| `read_document(hwnd, expected_url, max_elements=200, timeout_ms=3000)` | 有界读取唯一可见 UIA Document 的缓存文本字段 | 不主动激活；UIA provider 仍须核对副作用/保护 |
 | `click(hwnd, target)` | 点击唯一命中的控件 | 视路线 |
 | `type_text(hwnd, target, text)` | 写入并读回验证 | 视路线 |
 | `key(hwnd, keys)` | 真实键盘快捷键；正文用 type_text | 需授权，且目标实际持焦点 |
@@ -48,6 +49,25 @@ SKILL.md 给出可执行的操作卡和决策闭环，本文件补充参数边�
 
 字符串目标与组合 selector 的差异见主文定位章节；target="" 在 invoke_pattern/find_items
 有根/容器语义，不能把其他工具的空 target 也当成“任取一个控件”。
+
+### read_document
+
+用于当前已授权窗口的文档读回。先核对目标 HWND 和调用前保护，再由调用方传入**精确
+文档 URL**（不是标题、域名或地址前缀）。有界 worker 只读唯一暴露且可见的 UIA
+Document；读取前后和正文快照的根文档 URL 都须精确匹配。错误页面、歧义或无法确认
+身份时不返回行；本工具不打开链接、不切标签、不主动激活窗口。未注册时按工具缺口处理。
+
+```json
+{"tool":"read_document","arguments":{"hwnd":123456,"expected_url":"https://example.test/assessment#/answer/1","max_elements":100}}
+```
+
+默认最多 200 行、worker 默认预算 3000 ms；`max_elements=0` 只核验身份，不取正文。
+正文为缓存的 `name`、`control_type`、`value`、`offscreen`；排除内嵌文档子树，
+不返回密码及密码状态不明的控件文本。`max_elements` 是返回上限，不是 provider
+工作量上限。不是 DOM、截图、全文导出或浏览器原子快照；检查 `truncated` 和真实字段。
+`foreground_observation` 与文档结果分开解读：`available` 表示在观察线程上装设并
+结束了事件钩子，`truncated` 表示超过事件上限。只涵盖观察桌面上的前台窗口事件，
+不是防抢焦保护、控件焦点监控或事后异步处理的证据。
 
 ### 启动与归属：不要把启动成功当后台保证
 
@@ -81,7 +101,9 @@ recall 的 offset 是正文字符分页参数；不能把它复制给 invoke_pat
 ## 二、`post_message`：数值消息与参数
 
 消息名只是给人看的，**`msg` 必须传整数**。查询用 `wait:true`（SendMessageTimeoutW）
-才拿得到同步结果；`wait:false` 只返回 `queued`，消息还没到目标。
+才拿得到同步结果；`wait:false` 的 `queued` 只证明已排队，不证明目标已处理。
+原始消息的 `foreground_observation` 与送达、业务效果分别解读：核对观测覆盖和事件归属；无事件或未观测
+不证明没有抢焦，也不是调用前保护或异步完成证据。不改变任何消息的权限门或白名单。
 
 ### 可后台执行的只读查询
 

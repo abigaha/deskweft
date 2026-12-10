@@ -59,6 +59,9 @@ method, or obtain authorization for a foreground route before calling it.
     limit_reached and identity_complete. An empty tree can mean a timeout, a
     filter, a wrong window or a missing accessibility flag; it is not proof the
     application has no accessibility.
+  - read_document(hwnd, expected_url) checks one exposed document's exact URL
+    before, in and after a text-only UIA snapshot. Use max_elements=0 for
+    identity checks only. A miss gives no body; it does not navigate.
   - click/type_text try a native control message when one matches uniquely.
     Other routes need allow_foreground=true, as do key and scroll. A missing,
     ambiguous or incompletely read target is
@@ -80,6 +83,10 @@ method, or obtain authorization for a foreground route before calling it.
     SendMessageTimeoutW, wait=false to queue with PostMessageW. WM_GETTEXT and
     WM_SETTEXT are marshalled for you; WM_SETTEXT is verified by reading back in
     the same budget. Pointers, broadcasts and unmanaged payloads are refused.
+
+foreground_changed compares endpoints. read_document and post_message also
+report foreground_observation for events seen on the caller desktop during
+the call. This is evidence, not protection or coverage of later effects.
 
 "returned", "queued", call_completed and a False from a pattern all mean only
 that the call reached something. Verify the effect: read the text back, check
@@ -247,6 +254,30 @@ def see(hwnd: StrictInt, with_tree: StrictBool = False, timeout_ms: StrictInt = 
 
 
 @mcp.tool
+def read_document(hwnd: StrictInt,
+                  expected_url: Annotated[StrictStr, Field(min_length=1, max_length=4096)],
+                  max_elements: Annotated[StrictInt, Field(ge=0, le=1000)] = 200,
+                  timeout_ms: Annotated[StrictInt, Field(ge=1, le=30000)] = 3000) -> dict:
+    """Read cached UIA fields from one exposed document at exactly expected_url.
+
+    Pass a current HWND and an exact HTTP(S) or file URL, including any fragment.
+    The same visible UIA document and URL must match before and after; for
+    content reads the cached root URL must match too. A miss or an ambiguity
+    returns no content. This is not an atomic browser or DOM snapshot.
+    Use max_elements=0 for identity only. Rows may be offscreen; nested document
+    branches and text from password or unclassified controls are excluded.
+    Check truncated and independently verify the required fields and coverage.
+    The tool does not open tabs, click or screenshot. A provider may still
+    affect focus. foreground_observation is evidence, not protection.
+    """
+    with win32.observe_foreground() as observation:
+        result = _worker_call("read_document", {"hwnd": hwnd, "expected_url": expected_url,
+                                                "max_elements": max_elements}, timeout_ms)
+    result.setdefault("document_verified", False)
+    return {**result, "foreground_observation": observation}
+
+
+@mcp.tool
 def click(hwnd: StrictInt, target: Target = "", allow_foreground: StrictBool = False) -> dict:
     """Click one uniquely named control or exact composite selector.
 
@@ -394,7 +425,9 @@ def post_message(hwnd: StrictInt, msg: StrictInt, wparam: StrictInt = 0,
 
     wait=true uses SendMessageTimeoutW and reports delivery="returned" with the
     message's own signed result; wait=false queues with PostMessageW and reports
-    only delivery="queued". Neither proves the user's goal happened.
+    only delivery="queued". Neither proves the user's goal happened. Check
+    foreground_observation for events seen during this call, separately from
+    endpoint samples. Handling after return can still activate the window.
 
     WM_GETTEXT and WM_SETTEXT are marshalled here - you never pass a pointer.
     WM_SETTEXT is verified by reading the control back inside the same budget,
@@ -409,8 +442,10 @@ def post_message(hwnd: StrictInt, msg: StrictInt, wparam: StrictInt = 0,
     client coordinates, WM_MOUSEWHEEL uses screen coordinates and a signed wheel
     delta in the high word of wparam.
     """
-    return win32.post_message(hwnd, msg, wparam, lparam, allow_unsafe,
-                              allow_foreground, wait, timeout_ms, text, max_chars)
+    with win32.observe_foreground() as observation:
+        result = win32.post_message(hwnd, msg, wparam, lparam, allow_unsafe,
+                                    allow_foreground, wait, timeout_ms, text, max_chars)
+    return {**result, "foreground_observation": observation}
 
 
 @mcp.tool

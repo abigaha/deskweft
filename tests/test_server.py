@@ -27,14 +27,14 @@ async def list_tools():
 
 
 class TestSurface(unittest.TestCase):
-    def test_exactly_eighteen_tools(self):
+    def test_exactly_nineteen_tools(self):
         names = tool_names()
-        self.assertEqual(len(names), 18, names)
+        self.assertEqual(len(names), 19, names)
 
     def test_the_expected_names(self):
         names = set(tool_names())
         self.assertEqual(names, {
-            "open_app", "reveal", "windows", "see", "click", "type_text", "key",
+            "open_app", "reveal", "windows", "see", "read_document", "click", "type_text", "key",
             "scroll", "app_info", "invoke_pattern", "find_items", "post_message", "recall",
             "remember", "approve", "confirm_proven", "forget", "private_desktop",
         })
@@ -173,8 +173,9 @@ class TestWorkerRouting(unittest.TestCase):
         info.assert_called_once_with(5)
         with mock.patch.object(server.win32, "post_message",
                               return_value={"ok": True}) as post:
-            self.run_tool("post_message", hwnd=5, msg=0)
+            result = self.run_tool("post_message", hwnd=5, msg=0)
         post.assert_called_once()
+        self.assertIn("foreground_observation", result)
 
     def test_open_app_rejects_a_non_numeric_settle(self):
         """A string settle reaches `time.time() + settle` and raises TypeError,

@@ -27,7 +27,6 @@ class TestDesktopTool(unittest.TestCase):
     def test_the_tool_is_registered(self):
         names = tool_names()
         self.assertIn("private_desktop", names)
-        self.assertEqual(len(names), 18, names)
 
     def test_status_is_read_only(self):
         with mock.patch.object(server, "_desktop_session") as session:

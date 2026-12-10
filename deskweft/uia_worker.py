@@ -34,7 +34,8 @@ MAX_IMAGE_BYTES = 20 * 1024 * 1024
 STARTUP_MS = 15000
 CLOSE_GRACE_MS = 1000
 
-_ACTIONS = ("see", "click", "type_text", "key", "scroll", "invoke_pattern", "find_items")
+_ACTIONS = ("see", "read_document", "click", "type_text", "key", "scroll", "invoke_pattern",
+            "find_items")
 
 _stopping = threading.Event()
 _lock = threading.Lock()
@@ -176,10 +177,11 @@ def _decode_result(result: dict) -> dict:
 
 
 def _make_dispatch() -> dict:
-    from . import act, items, tree
+    from . import act, items
 
     return {
         "see": _see,
+        "read_document": _read_document,
         "click": lambda hwnd, target="", allow_foreground=False:
             act.act(hwnd, "click", target=target, allow_foreground=allow_foreground),
         "type_text": lambda hwnd, target="", text="", allow_foreground=False:
@@ -193,6 +195,12 @@ def _make_dispatch() -> dict:
         "invoke_pattern": act.invoke_pattern,
         "find_items": items.find_items,
     }
+
+
+def _read_document(**parameters) -> dict:
+    from . import document
+
+    return document.read_document(**parameters)
 
 
 def _valid_see(hwnd, with_tree, timeout_ms, max_elements, native_only) -> str | None:

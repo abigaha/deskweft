@@ -57,7 +57,7 @@ counterexample belongs in memory with `uses_foreground=true`.
 
 ## Tools
 
-Eighteen tools cover windows, generic queries, item-container enumeration and memory.
+Nineteen tools cover windows, document readback, generic queries, item-container enumeration and memory.
 
 **Reading and acting on one window**
 
@@ -70,6 +70,12 @@ Eighteen tools cover windows, generic queries, item-container enumeration and me
   `native_children_truncated` before assuming a match is unique. Use
   `with_tree=true` instead for image, children and UIA diagnostics
   (`timed_out`, `limit_reached`, `identity_complete`, `tree_diagnostics`).
+- `read_document(hwnd, expected_url, max_elements=200, timeout_ms=3000)` —
+  verify the URL of one exposed UIA document before and after reading, and
+  against the cached root for content reads. Use `max_elements=0` for identity
+  only. No navigation or screenshots; nested documents and password text are
+  excluded. This is not an atomic browser snapshot. Check `truncated` and
+  validate the required fields separately from identity.
 - `find_items(hwnd, target="", property_id=0, value=null, start_index=0,
   max_items=100, timeout_ms=8000)` — bounded ItemContainer queries, including
   items outside the visible tree. NULL and continuation references stay inside
@@ -107,7 +113,10 @@ Eighteen tools cover windows, generic queries, item-container enumeration and me
   queues with `PostMessageW` and reports only `queued`. `WM_GETTEXT`/`WM_SETTEXT`
   are marshalled for you — no pointer ever crosses the protocol — and a write is
   verified by reading the control back inside the same budget. Broadcasts,
-  `WM_COPYDATA`, `WM_DROPFILES` and same-process windows are refused
+  `WM_COPYDATA`, `WM_DROPFILES` and same-process windows are refused.
+  `foreground_observation` from this tool and `read_document` reports foreground
+  events during the call separately from the before/after samples and business
+  effects. Coverage is limited to the observer's desktop and the call interval.
 
 **Memory**
 

@@ -53,6 +53,18 @@ class TestLiveEdgeField(unittest.TestCase):
                 self.desktop.launch.assert_called_once()
                 self.assertEqual(list(self.root.iterdir()), [self.exe])
 
+    def test_cleanup_retries_a_transient_windows_file_lock(self):
+        path = self.root / "owned"
+        path.mkdir()
+        remove = self.probe.rmtree
+        locked = PermissionError("temporary sharing violation")
+        locked.winerror = 32
+        with (mock.patch.object(self.probe, "rmtree", side_effect=[locked, None]) as delete,
+              mock.patch.object(self.probe, "sleep")):
+            self.assertIsNone(self.probe.remove_owned_root(path, self.root, path.stat()))
+        self.assertEqual(delete.call_args_list, [mock.call(path), mock.call(path)])
+        remove(path)
+
     def test_existing_child_files_are_preserved_without_launching_edge(self):
         for suffix, dispatch_allowed in ((".json", False), (".json", True), (".html", True)):
             with self.subTest(suffix=suffix, dispatch_allowed=dispatch_allowed):
