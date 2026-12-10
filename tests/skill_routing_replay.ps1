@@ -1,4 +1,6 @@
+param([switch]$LiveModel)
 $ErrorActionPreference='Stop'
+if(-not $LiveModel) { throw 'Routing replay can incur model charges. Use -LiveModel only with explicit authorization.' }
 $exe=(Get-Command codex.exe).Source
 $repo=(Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $evidence=Join-Path $repo ('.superpowers/skill-routing-replay/'+[DateTime]::UtcNow.ToString('yyyyMMddTHHmmssfffZ'))

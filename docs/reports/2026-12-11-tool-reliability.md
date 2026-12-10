@@ -37,7 +37,7 @@ Codex、Claude、DSH 及安装运行目录的 7 份 Skill 资源逐文件 hash �
 监听 `127.0.0.1:8765`，19 个工具的 schema 和 description 与源码一致。
 部署备份位于 `.superpowers/deploy-strict-scope-20261211-001120`。
 
-三个客户端均有通过原 `deskweft` HTTP 注册发出一次合成
+三个客户端均有通过临时 `deskweft` HTTP 配置发出一次合成
 `read_document(strict_background=true)` 的证据。实际工具事件及对应返回均已核对，
 通过任务的退出码为 0，Job 清理后活动进程为 0。
 
@@ -53,9 +53,28 @@ DSH 默认 headless 路由报告 `MISSING_CREDENTIAL`，desktop 使用 workbuddy
 stdout 或 stderr 超过验收上限直接判未验证，避免前缀中的合格记录掩盖尾部额外调用。
 
 早期认证、工具授权和参数匹配失败，以及一次 DSH 响应后超时、两次 Claude 零调用的记录，
-保存在 `client-attempts.json`。DSH 响应后超时的根因仍待定位，后续任务已正常退出。
-Claude 第二次复测已说明合成 HWND、派发前保护门和单次授权，退出码为 1，仍无工具事件，
-去敏记录未取得可识别的错误类别。Claude 最新新任务验收记为未验证。
+保存在 `client-attempts.json`。这些是历史模型回放样本，不是当前部署判据。
+
+### 改用无模型验收
+
+- **工具是否可用**：默认运行进程内 MCP 自检；加 `--deployed` 核对三端持久注册，再向
+  本机 MCP 端点查询完整工具描述并与源码比较。契约不匹配时不执行探针；匹配后仅做一次
+  合成严格拒绝探针，不启动应用。该路径不启动模型或 Agent，实测 19 项匹配。另用 Codex
+  和 Claude 的 `mcp get deskweft` 核对了注册，Claude 回报 Connected。DSH 检查的是
+  desktop 持久配置，不把配置或服务结果当成已有任务已刷新元数据的证明。
+- **Claude 零调用**：复现中客户端已连接、初始化目录含目标工具，但第一轮模型只回复工具
+  不可用，以正常终态结束，没有发出工具请求。通过样本与此并存；模型回复不能代替注册证据，
+  是否在外部模型链路中丢失 schema 未证实。没有为确认工具存在继续调用模型。
+- **DSH 超时**：旧任务的同一调用 ID 已返回预期拒绝；23 ms 后开始模型续轮，约 77 秒后
+  续轮出现 `TRANSPORT / terminated` 并开始重试，外层截止时仍无客户端终态。不是等待
+  DeskWeft 工具结果或 MCP 清理；哪一端关闭上游连接不明。可选回放的临时 Responses
+  profile 改为单次尝试超时 40 秒、不重试，区分工具前后超时和失败终态。策略与诊断有离线
+  回归，未重新发起外部模型请求来验证提供方。
+
+可选的模型行为回放需要用户另行授权并明确传入 `--live-model` 或 `-LiveModel`，否则不会启动。
+合成提示不等于无模型、无账单。可选回放只有看到唯一且关联的工具事件、正常终态、正常退出和
+Job 清理后才通过。默认部署验收的脱敏报告为 `protocol.json`，DSH 历史时间线摘要见
+`dsh-provider-timeout.json`。后续完整无模型回归通过 560 项。
 
 ## 执行边界
 

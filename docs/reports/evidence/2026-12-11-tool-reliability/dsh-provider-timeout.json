@@ -1,0 +1,47 @@
+{
+  "report_time": "2026-12-10T16:28:27.071062+00:00",
+  "exit_code": "timeout",
+  "job_active_processes": 0,
+  "matched_exact_tool_call_and_result_id": true,
+  "report_time_from_guard_result_ms": 107950,
+  "terminal_observed": false,
+  "events": [
+    {
+      "time": "2026-12-10T16:26:39.121+00:00",
+      "from_guard_result_ms": 0,
+      "type": "tool/result"
+    },
+    {
+      "time": "2026-12-10T16:26:39.122+00:00",
+      "from_guard_result_ms": 1,
+      "type": "step/end"
+    },
+    {
+      "time": "2026-12-10T16:26:39.144+00:00",
+      "from_guard_result_ms": 23,
+      "type": "step/start"
+    },
+    {
+      "time": "2026-12-10T16:27:56.166+00:00",
+      "from_guard_result_ms": 77045,
+      "type": "assistant/attempt"
+    },
+    {
+      "time": "2026-12-10T16:27:56.167+00:00",
+      "from_guard_result_ms": 77046,
+      "type": "llm/retry",
+      "retry": 1,
+      "max_retries": 5,
+      "code": "TRANSPORT",
+      "error_markers": [
+        "terminated"
+      ]
+    },
+    {
+      "time": "2026-12-10T16:27:56.713+00:00",
+      "from_guard_result_ms": 77592,
+      "type": "llm/retry-started",
+      "retry": 1
+    }
+  ]
+}

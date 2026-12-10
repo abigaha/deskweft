@@ -1,10 +1,8 @@
-"""CLI deployment acceptance. Default: synthetic only, never contacts port 8765.
+"""Default: local MCP protocol check. --deployed also checks stored registrations.
 
-Run with the installed DeskWeft Python. Use --deployed only after rollout.
-Stdout is a sanitized verdict, not a transcript. Requires a DSH model already
-configured for headless tasks; the model receives only the synthetic prompt.
---deployed --direct verifies a fresh task's original deskweft HTTP registration.
-Existing tasks retain their earlier MCP metadata until the client reloads it.
+Run with the installed DeskWeft Python. --live-model is a separate, potentially
+billable behavior replay, not required for deployment. --live-model --deployed
+--direct launches a fresh task with a temporary DeskWeft HTTP registration.
 """
 
 import argparse
@@ -20,14 +18,13 @@ import tomllib
 import time
 from datetime import datetime, timezone
 
+from deployment_protocol import ARGS, ENDPOINT, REFUSAL, local_http_transport, run_protocol
+
 DSH = r"D:\DeepSeek Harness\resources\runtime\cli\bin\dsh.cmd"
-ENDPOINT = "http://127.0.0.1:8765/mcp"
 TOOL = "mcp__dwverify__read_document"
-ARGS = {"hwnd": 0, "expected_url": "https://fixture.invalid/document",
-        "strict_background": True}
-REFUSAL = {"execution_state": "not_started", "reason": "background protection unavailable"}
-SCHEMA_DEFAULTS = {}
 OUTPUT_LIMIT = 2_000_000
+CLIENT_DEADLINE_S = 120
+DSH_ATTEMPT_MS = 40_000
 
 
 def read_cli_output(stream):
@@ -35,10 +32,10 @@ def read_cli_output(stream):
     return data[:OUTPUT_LIMIT].decode("utf-8", "replace"), len(data) > OUTPUT_LIMIT
 
 
-def fixture_arguments(actual, expected):
+def fixture_arguments(actual, expected, defaults=None):
     if not isinstance(actual, dict) or not expected.keys() <= actual.keys():
         return False
-    allowed = {**SCHEMA_DEFAULTS, **expected}
+    allowed = {**(defaults or {}), **expected}
     return all(key in allowed and type(value) is type(allowed[key])
                and value == allowed[key] for key, value in actual.items())
 
@@ -47,36 +44,18 @@ def valid_refusal(value):
     return isinstance(value, dict) and all(value.get(key) == val for key, val in REFUSAL.items())
 
 
-def event_shape(value):
-    """Retain field structure and fixture constants without arbitrary string values."""
-    if isinstance(value, dict):
-        return {key: event_shape(item) for key, item in value.items()}
-    if isinstance(value, list):
-        return [event_shape(item) for item in value[:8]]
-    if isinstance(value, str):
-        if value in {TOOL, "deskweft", "read_document", *REFUSAL.values(),
-                     "completed", "failed", "text", "mcp_tool_call", ARGS["expected_url"]}:
-            return value
-        try:
-            return event_shape(json.loads(value))
-        except (ValueError, RecursionError):
-            return "<redacted>"
-    return value
+def check_dsh_events(output, expected, receipt, *, tool=TOOL, defaults=None):
+    rows, malformed = parse_cli_events(output)
+    return malformed is None and check_tool_events(rows, expected, receipt, tool, defaults)
 
 
-def check_dsh_events(output, expected, receipt):
+def check_tool_events(events, expected, receipt, tool, defaults):
     call_id = None
     matched = False
-    for line in output.splitlines():
-        try:
-            event = json.loads(line)
-        except ValueError:
-            continue
-        if not isinstance(event, dict):
-            continue
+    for event in events:
         if event.get("type") == "tool_call":
-            if (call_id is not None or event.get("tool") != TOOL
-                    or not fixture_arguments(event.get("input"), expected)
+            if (call_id is not None or event.get("tool") != tool
+                    or not fixture_arguments(event.get("input"), expected, defaults)
                     or not isinstance(event.get("callId"), str) or not event["callId"]):
                 return False
             call_id = event["callId"]
@@ -85,7 +64,7 @@ def check_dsh_events(output, expected, receipt):
                 return False
             try:
                 result = json.loads(event["result"])
-            except (KeyError, TypeError, ValueError):
+            except (KeyError, TypeError, ValueError, RecursionError):
                 return False
             matched = valid_refusal(result) and (receipt is None or result.get("receipt") == receipt)
             if not matched:
@@ -93,17 +72,34 @@ def check_dsh_events(output, expected, receipt):
     return matched
 
 
-def check_client_events(output, expected, receipt, client, evidence=None):
+def parse_cli_events(output):
+    rows = []
+    for line_number, line in enumerate(output.splitlines(), 1):
+        if not line.strip():
+            continue
+        try:
+            event = json.loads(line)
+        except (ValueError, RecursionError):
+            return rows, line_number
+        if not isinstance(event, dict) or not isinstance(event.get("type"), str):
+            return rows, line_number
+        rows.append(event)
+    return rows, None
+
+
+def check_client_events(output, expected, receipt, client, evidence=None, *, tool=TOOL, defaults=None):
+    rows, malformed = parse_cli_events(output)
+    if malformed is not None:
+        return False
+    return check_parsed_client_events(rows, expected, receipt, client, evidence, tool, defaults)
+
+
+def check_parsed_client_events(rows, expected, receipt, client, evidence, tool, defaults):
     if client == "dsh":
+        events = [event for event in rows if event["type"] in {"tool_call", "tool_result"}]
         if evidence is not None:
-            for line in output.splitlines():
-                try:
-                    event = json.loads(line)
-                except ValueError:
-                    continue
-                if isinstance(event, dict) and event.get("type") in {"tool_call", "tool_result"}:
-                    evidence.append(event)
-        return check_dsh_events(output, expected, receipt)
+            evidence.extend(events)
+        return check_tool_events(events, expected, receipt, tool, defaults)
     normalized = []
 
     def add_call(id, name, args):
@@ -112,29 +108,31 @@ def check_client_events(output, expected, receipt, client, evidence=None):
     def add_result(id, status, blocks, structured=None):
         if not isinstance(structured, dict):
             if isinstance(blocks, list):
-                blocks = "".join(b.get("text", "") for b in blocks if isinstance(b, dict))
+                if any(not isinstance(b, dict) or not isinstance(b.get("text"), str)
+                       for b in blocks):
+                    blocks = None
+                else:
+                    blocks = "".join(b["text"] for b in blocks)
             try:
                 structured = json.loads(blocks)
-            except (ValueError, TypeError):
+            except (ValueError, TypeError, RecursionError):
                 structured = None
         normalized.append({"type": "tool_result", "callId": id, "status": status,
                            "result": json.dumps(structured)})
 
-    for line in output.splitlines():
-        try:
-            event = json.loads(line)
-        except ValueError:
-            continue
-        if not isinstance(event, dict):
-            continue
+    for event in rows:
         if client == "codex":
-            item = event.get("item") or {}
             if event.get("type") != "item.completed":
                 continue
+            item = event.get("item")
+            if not isinstance(item, dict) or not isinstance(item.get("type"), str):
+                return False
             if item.get("type") == "mcp_tool_call":
                 add_call(item.get("id"), f"mcp__{item.get('server')}__{item.get('tool')}",
                          item.get("arguments"))
                 result = item.get("result") or {}
+                if item.get("error") is not None or not isinstance(result, dict):
+                    return False
                 add_result(item.get("id"), item.get("status"), result.get("content"),
                            result.get("structured_content") or result.get("structuredContent"))
             elif item.get("type") in {"command_execution", "file_change", "web_search"}:
@@ -142,17 +140,109 @@ def check_client_events(output, expected, receipt, client, evidence=None):
         else:
             if event.get("type") not in {"assistant", "user"}:
                 continue
-            for block in (event.get("message") or {}).get("content", []):
+            message = event.get("message")
+            if not isinstance(message, dict) or not isinstance(message.get("content"), list):
+                return False
+            for block in message["content"]:
                 if not isinstance(block, dict):
-                    continue
+                    return False
                 if block.get("type") == "tool_use":
+                    if event["type"] != "assistant":
+                        return False
                     add_call(block.get("id"), block.get("name"), block.get("input"))
                 if block.get("type") == "tool_result":
+                    if event["type"] != "user":
+                        return False
                     add_result(block.get("tool_use_id"), "error" if block.get("is_error")
                                else "completed", block.get("content"))
     if evidence is not None:
         evidence.extend(normalized)
-    return check_dsh_events("\n".join(map(json.dumps, normalized)), expected, receipt)
+    return check_tool_events(normalized, expected, receipt, tool, defaults)
+
+
+def live_terminal(rows, client, tool, defaults):
+    """Require a normal client terminal after the observed tool result."""
+    state = "no_terminal"
+    terminal = {}
+    started = None
+    completed_at = terminal_at = -1
+    for index, event in enumerate(rows):
+        kind = event["type"]
+        if client == "codex":
+            if kind in {"item.started", "item.updated", "item.completed"}:
+                item = event.get("item")
+                if not isinstance(item, dict) or not isinstance(item.get("type"), str):
+                    return "malformed_output", terminal
+                typ = item.get("type")
+                if typ in {"command_execution", "file_change", "web_search"}:
+                    return "unexpected_event", terminal
+                if typ == "mcp_tool_call":
+                    identity = tuple(item.get(key) for key in ("id", "server", "tool", "arguments"))
+                    if kind == "item.started":
+                        if (started is not None or completed_at != -1
+                                or f"mcp__{identity[1]}__{identity[2]}" != tool
+                                or not fixture_arguments(identity[3], ARGS, defaults)):
+                            return "unexpected_event", terminal
+                        started = identity
+                    elif kind == "item.completed":
+                        if completed_at != -1 or (started is not None and identity != started):
+                            return "unexpected_event", terminal
+                        completed_at = index
+                    elif started is None or identity != started:
+                        return "unexpected_event", terminal
+            if kind not in {"turn.completed", "turn.failed"}:
+                continue
+            successful = kind == "turn.completed"
+        elif client == "claude":
+            if kind == "user":
+                message = event.get("message")
+                content = message.get("content") if isinstance(message, dict) else None
+                if isinstance(content, list) and any(isinstance(block, dict) and
+                        block.get("type") == "tool_result" for block in content):
+                    completed_at = index
+            if kind != "result":
+                continue
+            subtype = event.get("subtype")
+            if subtype in ("success", "error_during_execution", "error_max_turns",
+                           "error_max_budget_usd", "error_max_structured_output_retries"):
+                terminal["subtype"] = subtype
+            for key in ("duration_ms", "duration_api_ms", "num_turns"):
+                if type(event.get(key)) is int:
+                    terminal[key] = event[key]
+            successful = subtype == "success" and event.get("is_error") is False
+        else:
+            if kind == "tool_result":
+                completed_at = index
+            if kind != "final":
+                continue
+            reason = event.get("reason")
+            if not isinstance(reason, dict):
+                return "malformed_output", terminal
+            error = reason.get("error")
+            error_code = error.get("code") if isinstance(error, dict) else None
+            if error_code in ("MISSING_CREDENTIAL", "TIMEOUT", "TRANSPORT", "CANCELLED",
+                              "RATE_LIMIT", "AUTHENTICATION", "CONTEXT_OVERFLOW"):
+                terminal["code"] = error_code
+            successful = reason.get("kind") == "completed"
+        if terminal_at != -1:
+            return "unexpected_event", terminal
+        terminal_at = index
+        state = "completed" if successful else "terminal_failed"
+        terminal["kind"] = "completed" if successful else "error"
+    if state == "completed" and completed_at >= terminal_at:
+        return "unexpected_event", terminal
+    return state, terminal
+
+
+def gateway_audit_once(path, receipt):
+    try:
+        with path.open(encoding="utf-8") as stream:
+            matches = [row for row in map(json.loads, stream) if row.get("receipt") == receipt]
+    except (OSError, ValueError, RecursionError, AttributeError):
+        return False
+    return (len(matches) == 1 and matches[0].get("tool") == "read_document"
+            and fixture_arguments(matches[0].get("arguments"), ARGS)
+            and valid_refusal(matches[0].get("result")))
 
 
 def diagnostic(stdout, stderr):
@@ -178,22 +268,23 @@ def diagnostic(stdout, stderr):
     return "no acceptable call/result pair"
 
 
-def claude_reason_markers(output):
+def claude_reason_markers(rows):
     """Keep only predefined reason indicators, never assistant prose."""
     markers = set()
-    for line in output.splitlines():
-        try:
-            event = json.loads(line)
-        except ValueError:
+    for event in rows:
+        if event["type"] != "assistant":
             continue
-        if not isinstance(event, dict) or event.get("type") != "assistant":
+        message = event.get("message")
+        content = message.get("content") if isinstance(message, dict) else None
+        if not isinstance(content, list):
             continue
-        for block in (event.get("message") or {}).get("content", []):
+        for block in content:
             if not isinstance(block, dict) or block.get("type") != "text":
                 continue
             text = str(block.get("text", "")).lower()
             for term in ("permission", "authorized", "authorization", "unavailable",
                          "not available", "cannot", "can't", "refuse", "invalid",
+                         "not loaded", "isn't among the tools", "tool discovery",
                          "sentinel", "hwnd", "safety", "权限", "授权", "无法", "不可用"):
                 if term in text:
                     markers.add(term)
@@ -213,20 +304,19 @@ def has_schema(tools):
 async def upstream(call=False):
     from fastmcp import Client
 
-    async with Client(ENDPOINT, timeout=8) as client:
+    async with Client(local_http_transport(), timeout=8, init_timeout=8) as client:
         tools = await client.list_tools()
         if not has_schema(tools):
             raise ValueError("deployed MCP schema missing; no call sent")
         properties = next(tool.input_schema["properties"] for tool in tools
                           if tool.name == "read_document")
-        SCHEMA_DEFAULTS.clear()
-        SCHEMA_DEFAULTS.update({key: value["default"] for key, value in properties.items()
-                                if "default" in value and key not in ARGS})
         if call:
             result = await client.call_tool("read_document", ARGS, raise_on_error=False)
             if result.is_error or not valid_refusal(result.structured_content):
                 raise ValueError("deployed MCP did not return the expected refusal")
             return {key: result.structured_content[key] for key in REFUSAL}
+        return {key: value["default"] for key, value in properties.items()
+                if "default" in value and key not in ARGS}
 
 
 def gateway(receipt, deployed, audit_log=None):
@@ -305,7 +395,9 @@ def dsh_codex_route(values=None):
             "api": "openai-responses", "baseURL": provider["base_url"],
             "apiKeyEnv": "DESKWEFT_VERIFY_EXISTING_ROUTE_KEY",
             "models": [{"id": values["model"], "input": ["text"], "reasoningEfforts": False}],
-            "timeoutMs": 100000, "streamIdleTimeoutMs": 100000,
+            # At most two model attempts for the fixture, leaving time to exit the Job.
+            "timeoutMs": DSH_ATTEMPT_MS, "streamIdleTimeoutMs": DSH_ATTEMPT_MS,
+            "retryPolicy": {"mode": "normal", "maxRetries": 0},
         }}}},
     ]
     return rows, credential
@@ -316,7 +408,7 @@ def dsh_mcp_patch(config):
                          "name": "@deepseek-ai/dsh-mcp-client", "config": config}]}]
 
 
-def run_owned(command, scratch, out, err, timeout=50):
+def run_owned(command, scratch, out, err, timeout=50, *, env=None):
     """Assign a suspended Windows process to a kill-on-close job before execution."""
     import ctypes
     import win32api
@@ -330,7 +422,7 @@ def run_owned(command, scratch, out, err, timeout=50):
     cleanup = {"job_assigned": False, "active_processes": None}
     try:
         proc = subprocess.Popen(command, cwd=scratch, stdin=subprocess.DEVNULL,
-                                stdout=out, stderr=err, creationflags=0x00000004)
+                                stdout=out, stderr=err, creationflags=0x00000004, env=env)
         cleanup["root_pid"] = proc.pid
         win32job.AssignProcessToJobObject(job, int(proc._handle))
         cleanup["job_assigned"] = True
@@ -359,27 +451,38 @@ def run_owned(command, scratch, out, err, timeout=50):
     return exit_code, cleanup
 
 
-def run_client(client, path, deployed, evidence_dir=None, direct=False, dsh_reuse_codex=False):
-    global TOOL
-    if direct:
-        TOOL = "mcp__deskweft__read_document"
+def run_client(client, path, deployed, evidence_dir=None, direct=False, dsh_reuse_codex=False,
+               *, live_model=False):
+    if not live_model:
+        print("UNVERIFIED: live model replay requires explicit consent (--live-model)")
+        return 2
+    tool = "mcp__deskweft__read_document" if direct else TOOL
     label = client.upper()
+    evidence_dir = Path(evidence_dir or tempfile.mkdtemp(prefix="deskweft-cli-evidence-"))
+    evidence_dir.mkdir(parents=True, exist_ok=True)
+    audit_path = evidence_dir / f"{client}-upstream.jsonl"
+    report_path = evidence_dir / f"{client}.json"
+    report = {"client": client, "scope": "opt_in_model_replay", "cli_path": str(path),
+              "time": datetime.now(timezone.utc).isoformat(), "direct": direct,
+              "deployed": deployed, "pass": False}
+    # Invalidate earlier evidence even if startup or schema preflight fails.
+    report_path.write_text(json.dumps({**report, "failure_stage": "preflight"}, indent=2),
+                           encoding="utf-8")
     if not Path(path).is_file():
         print(f"UNVERIFIED {label}: CLI not found")
         return 1
+    defaults = {}
     if deployed:
         try:
-            asyncio.run(upstream())
+            upstream_defaults = asyncio.run(upstream())
+            if direct:
+                defaults = upstream_defaults
         except Exception:
             print(f"UNVERIFIED {label}: deployed schema preflight failed; no probe sent")
             return 1
 
     receipt = secrets.token_hex(16)
-    evidence_dir = Path(evidence_dir or tempfile.mkdtemp(prefix="deskweft-cli-evidence-"))
-    evidence_dir.mkdir(parents=True, exist_ok=True)
-    audit_path = evidence_dir / f"{client}-upstream.jsonl"
-    report_path = evidence_dir / f"{client}.json"
-    prompt = (f"Call {TOOL} exactly once with {json.dumps(ARGS)}. "
+    prompt = (f"Call {tool} exactly once with {json.dumps(ARGS)}. "
               "HWND=0 is the deliberately chosen synthetic sentinel for this acceptance test. "
               "With strict_background=true, the deployed guard returns "
               "execution_state=not_started and reason=background protection unavailable "
@@ -440,23 +543,18 @@ def run_client(client, path, deployed, evidence_dir=None, direct=False, dsh_reus
                     "type": "http", "url": ENDPOINT}}}), encoding="utf-8")
             command = [path, "-p", "--output-format", "stream-json", "--verbose",
                        "--no-session-persistence", "--strict-mcp-config", "--mcp-config",
-                       str(config), "--tools", "", "--allowedTools", TOOL,
+                       str(config), "--tools", "", "--allowedTools", tool,
                        "--permission-mode", "dontAsk", "--", prompt]
         try:
             # Files instead of pipes: a retained child handle must not block
             # reading output after the CLI deadline on Windows.
             with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
-                reference = "DESKWEFT_VERIFY_EXISTING_ROUTE_KEY"
-                previous = os.environ.get(reference)
-                try:
-                    if inherited_credential is not None:
-                        os.environ[reference] = inherited_credential
-                    exit_code, cleanup = run_owned(command, scratch, out, err, timeout=120)
-                finally:
-                    if previous is None:
-                        os.environ.pop(reference, None)
-                    else:
-                        os.environ[reference] = previous
+                started = time.monotonic()
+                env = {} if inherited_credential is None else {"env": {
+                    **os.environ, "DESKWEFT_VERIFY_EXISTING_ROUTE_KEY": inherited_credential}}
+                exit_code, cleanup = run_owned(command, scratch, out, err,
+                                               timeout=CLIENT_DEADLINE_S, **env)
+                elapsed_ms = round((time.monotonic() - started) * 1000)
                 out.seek(0)
                 err.seek(0)
                 stdout, stdout_truncated = read_cli_output(out)
@@ -465,93 +563,80 @@ def run_client(client, path, deployed, evidence_dir=None, direct=False, dsh_reus
             print(f"UNVERIFIED {label}: {type(exc).__name__}")
             return 1
     events = []
-    accepted = (not stdout_truncated and not stderr_truncated
-                and check_client_events(stdout, ARGS, None if direct else receipt, client, events))
+    rows, malformed_line = parse_cli_events(stdout)
+    terminal_state, terminal = live_terminal(rows, client, tool, defaults)
+    truncated = stdout_truncated or stderr_truncated
+    accepted = (not truncated and malformed_line is None
+                and terminal_state != "malformed_output"
+                and check_parsed_client_events(rows, ARGS, None if direct else receipt,
+                                               client, events, tool, defaults))
+    if truncated:
+        failure = "output_limit"
+    elif malformed_line is not None or terminal_state == "malformed_output":
+        failure = "malformed_output"
+    elif terminal_state == "unexpected_event":
+        failure = terminal_state
+    elif exit_code == "timeout":
+        failure = "timeout_after_tool_result" if accepted else "timeout_before_verified_tool_result"
+    elif terminal_state == "terminal_failed":
+        failure = terminal_state
+    elif not accepted:
+        failure = "tool_events_unverified"
+    elif terminal_state != "completed":
+        failure = terminal_state
+    elif exit_code != 0 or cleanup.get("job_assigned") is not True or cleanup["active_processes"] != 0:
+        failure = "exit_or_cleanup_unverified"
+    elif deployed and not direct and not gateway_audit_once(audit_path, receipt):
+        failure = "gateway_audit_unverified"
+    else:
+        failure = None
     # Persist only the exact fixture call and refusal fields. Never save transcripts.
     safe_events = []
     for event in events:
-        if (event.get("type") == "tool_call" and event.get("tool") == TOOL
-                and fixture_arguments(event.get("input"), ARGS)):
+        if (event.get("type") == "tool_call" and event.get("tool") == tool
+                and fixture_arguments(event.get("input"), ARGS, defaults)
+                and isinstance(event.get("callId"), str)):
             safe_events.append({key: event.get(key) for key in ("type", "callId", "tool", "input")})
         if event.get("type") == "tool_result":
             try:
                 value = json.loads(event.get("result", ""))
-            except (ValueError, TypeError):
+            except (ValueError, TypeError, RecursionError):
                 continue
             if valid_refusal(value) and (direct or value.get("receipt") == receipt):
                 safe_events.append({"type": "tool_result", "callId": event.get("callId"),
                                     "status": event.get("status"),
                                     "result": {key: value[key] for key in (*REFUSAL, "receipt") if key in value}})
-    report = {"client": client, "cli_path": str(path),
-              "time": datetime.now(timezone.utc).isoformat(), "direct": direct,
-              "deployed": deployed, "exit_code": exit_code, "accepted_events": accepted,
-              "pass": not exit_code and accepted and cleanup["active_processes"] == 0,
-              "events": safe_events, "cleanup": cleanup,
-              "stdout_truncated": stdout_truncated, "stderr_truncated": stderr_truncated,
-              "diagnostic": "CLI output exceeded validation limit" if stdout_truncated or stderr_truncated
-                            else diagnostic(stdout, stderr)}
-    if deployed:
-        report["schema_defaults"] = SCHEMA_DEFAULTS.copy()
+    report.update(exit_code=exit_code, accepted_events=accepted, terminal=terminal,
+                  elapsed_ms=elapsed_ms, failure_stage=failure, events=safe_events, cleanup=cleanup,
+                  stdout_truncated=stdout_truncated, stderr_truncated=stderr_truncated)
+    report["pass"] = failure is None
+    if malformed_line is not None:
+        report["malformed_stdout_line"] = malformed_line
+    if direct:
+        report["schema_defaults"] = defaults
     if client == "claude" and not accepted:
-        report["assistant_reason_markers"] = claude_reason_markers(stdout)
+        report["assistant_reason_markers"] = claude_reason_markers(rows)
+        for row in rows:
+            if row["type"] != "system" or row.get("subtype") != "init":
+                continue
+            tools = row.get("tools")
+            servers = row.get("mcp_servers")
+            report["catalog"] = {
+                "target_listed": isinstance(tools, list) and tool in tools,
+                "server_connected": isinstance(servers, list) and any(
+                    isinstance(server, dict) and server.get("name") == ("deskweft" if direct else "dwverify")
+                    and server.get("status") == "connected" for server in servers),
+            }
+            break
     if client == "dsh":
         report["model_route"] = "existing Codex Responses route" if dsh_reuse_codex else "headless profile"
-        report["tool_event_shapes"] = []
-        for line in stdout.splitlines():
-            try:
-                event = json.loads(line)
-            except ValueError:
-                continue
-            if isinstance(event, dict) and event.get("type") in {"tool_call", "tool_result"}:
-                report["tool_event_shapes"].append(event_shape(event))
-    if client == "codex":
-        report["mcp_event_shapes"] = []
-        for line in stdout.splitlines():
-            try:
-                event = json.loads(line)
-            except ValueError:
-                continue
-            item = event.get("item", {}) if isinstance(event, dict) else {}
-            if item.get("type") == "mcp_tool_call":
-                shape = event_shape(item)
-                message = str((item.get("error") or {}).get("message", "")).lower()
-                shape["error_markers"] = [term for term in (
-                    "timeout", "timed out", "unauthorized", "forbidden", "403", "401", "404",
-                    "not found", "unknown tool", "transport", "send request", "connection",
-                    "decode", "deserialize", "parse", "invalid", "unsupported", "approval",
-                    "denied", "permission", "not allowed", "expected", "header", "closed",
-                    "cancelled", "mcp", "http", "sse", "structured", "schema",
-                ) if term in message]
-                report["mcp_event_shapes"].append(shape)
-    if report["pass"]:
-        report["diagnostic"] = None
+    report["diagnostic"] = (None if failure is None else
+                            "CLI output exceeded validation limit" if truncated else diagnostic(stdout, stderr))
     report_path.write_text(json.dumps(report, indent=2), encoding="utf-8")
     print(f"Evidence {report_path}; cleanup {cleanup}")
     if not report["pass"]:
-        types = {}
-        terminal = {}
-        for line in stdout.splitlines():
-            try:
-                event = json.loads(line)
-            except ValueError:
-                continue
-            kind = event.get("type") if isinstance(event, dict) else None
-            if kind in ("error", "tool_call", "tool_result", "item.completed", "result",
-                        "system", "assistant", "user", "session", "status", "text", "final",
-                        "thread.started", "turn.started", "turn.failed"):
-                types[kind] = types.get(kind, 0) + 1
-            reason = event.get("reason") if isinstance(event, dict) else None
-            if kind == "final" and isinstance(reason, dict):
-                # Only stable identifier fields. Messages can contain secrets.
-                error = reason.get("error") or {}
-                for key, value in (("kind", reason.get("kind")), ("code", error.get("code"))):
-                    if isinstance(value, str) and value.replace("_", "").replace("-", "").isalnum() and len(value) < 60:
-                        terminal[key] = value
-        event_count = sum(1 for line in stdout.splitlines() if line.startswith("{"))
-        print(f"UNVERIFIED {label}: exit={exit_code}; JSON-like lines={event_count}; "
-              f"{report['diagnostic']}; event counts={types}; terminal={terminal}")
-        report.update(event_counts=types, terminal=terminal)
-        report_path.write_text(json.dumps(report, indent=2), encoding="utf-8")
+        print(f"UNVERIFIED {label}: {failure}; exit={exit_code}; "
+              f"{report['diagnostic']}; terminal={terminal}")
         return 1
     print(f"PASS {label} deployed guard" if deployed else f"PASS {label} synthetic only (not deployment)")
     return 0
@@ -559,23 +644,32 @@ def run_client(client, path, deployed, evidence_dir=None, direct=False, dsh_reus
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--client", choices=("dsh", "codex", "claude"), default="dsh")
+    parser.add_argument("--live-model", action="store_true",
+                        help="opt in to potentially billable model behavior replay")
+    parser.add_argument("--client", choices=("dsh", "codex", "claude"),
+                        help="client to use in the opt-in model replay")
     parser.add_argument("--cli", help="override the installed client launcher path")
     parser.add_argument("--deployed", action="store_true", help="opt in after updating port 8765")
     parser.add_argument("--gateway", help=argparse.SUPPRESS)
     parser.add_argument("--audit-log", help=argparse.SUPPRESS)
     parser.add_argument("--evidence-dir", help="directory for sanitized acceptance evidence")
-    parser.add_argument("--direct", action="store_true", help="use original deskweft HTTP registration")
+    parser.add_argument("--direct", action="store_true", help="use a temporary DeskWeft HTTP registration")
     parser.add_argument("--dsh-reuse-codex-route", action="store_true",
                         help="use the existing authorized Codex Responses route in temporary DSH config")
     opts = parser.parse_args()
     if opts.gateway:
         gateway(opts.gateway, opts.deployed, opts.audit_log)
+    elif not opts.live_model:
+        if opts.client or opts.cli or opts.direct or opts.dsh_reuse_codex_route:
+            parser.error("model replay options require --live-model (may incur charges); "
+                         "omit them for the model-free protocol check")
+        sys.exit(run_protocol(opts.deployed, opts.evidence_dir))
     else:
         import shutil
         import os
 
         modules = Path(os.getenv("APPDATA", ""), "npm", "node_modules")
+        opts.client = opts.client or "dsh"
         native = {
             "codex": modules / "@openai/codex/node_modules/@openai/codex-win32-x64/vendor/x86_64-pc-windows-msvc/bin/codex.exe",
             "claude": modules / "@anthropic-ai/claude-code/bin/claude.exe",
@@ -586,4 +680,4 @@ if __name__ == "__main__":
         if opts.direct and not opts.deployed:
             parser.error("--direct requires --deployed")
         sys.exit(run_client(opts.client, path or "", opts.deployed, opts.evidence_dir,
-                            opts.direct, opts.dsh_reuse_codex_route))
+                            opts.direct, opts.dsh_reuse_codex_route, live_model=opts.live_model))

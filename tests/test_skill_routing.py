@@ -71,8 +71,16 @@ class TestReplayRunner(unittest.TestCase):
     def run_powershell(self, code):
         return subprocess.run(
             [shutil.which("pwsh"), "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", code],
-            capture_output=True, text=True, timeout=15,
+            capture_output=True, encoding="utf-8", timeout=15,
         )
+
+    def test_replay_requires_explicit_model_consent_before_cli_lookup(self):
+        code = ("function Get-Command { throw 'unexpected CLI lookup' }\n"
+                f"& '{str(RUNNER).replace(chr(39), chr(39) * 2)}'")
+        result = self.run_powershell(code)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("-LiveModel", result.stderr)
+        self.assertNotIn("unexpected CLI lookup", result.stderr)
 
     def test_exit_requires_all_three_unique_passing_clean_cases(self):
         runner = RUNNER.read_text(encoding="utf-8")

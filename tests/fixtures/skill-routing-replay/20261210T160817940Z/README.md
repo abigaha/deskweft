@@ -8,10 +8,12 @@ They do not contain the original business task or user memory.
 
 ## Command
 
-Run from `C:/Users/32677/source/deskweft` in PowerShell.
+Run from `C:/Users/32677/source/deskweft` in PowerShell. The first command is
+an opt-in paid-model replay: run it only with separate authorization. The
+unit tests do not start a model.
 
 ```powershell
-& ./tests/skill_routing_replay.ps1
+& ./tests/skill_routing_replay.ps1 -LiveModel
 $p=Join-Path $env:LOCALAPPDATA 'deskweft/.venv/Scripts/python.exe'
 & $p -B -m unittest discover -s tests -p 'test_skill*.py'
 ```

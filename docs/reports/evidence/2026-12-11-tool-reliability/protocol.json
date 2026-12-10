@@ -1,0 +1,42 @@
+{
+  "verified_at": "2026-12-10T17:03:39.385109+00:00",
+  "scope": "stored_registrations_and_loopback",
+  "model_called": false,
+  "pass": true,
+  "stage": "complete",
+  "tools": [
+    "app_info",
+    "approve",
+    "click",
+    "confirm_proven",
+    "find_items",
+    "forget",
+    "invoke_pattern",
+    "key",
+    "open_app",
+    "post_message",
+    "private_desktop",
+    "read_document",
+    "recall",
+    "remember",
+    "reveal",
+    "scroll",
+    "see",
+    "type_text",
+    "windows"
+  ],
+  "registrations": {
+    "codex": "user config",
+    "claude": "user config",
+    "dsh": "desktop profile"
+  },
+  "schema_and_description_match_source": true,
+  "strict_fixture": {
+    "execution_state": "not_started",
+    "reason": "background protection unavailable",
+    "ok": false,
+    "document_verified": false,
+    "effect_verified": false,
+    "retry_safe": false
+  }
+}

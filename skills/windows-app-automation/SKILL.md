@@ -23,6 +23,9 @@ description: Use when automating or probing Windows applications, including nati
 [工具参考](references/tool-reference.md)、[前台保护](references/foreground-protection.md)和
 [有条件的现场经验](references/observed-cases.md)；历史样本不是本轮证据。
 
+只查工具是否可用时，直接核对本客户端注册和 MCP `tools/list` 的实际 schema；需要验证执行再用一次
+合成 `tools/call`。不要用模型的口头回答当注册证据，也不要为此另开可能计费的模型任务。
+
 隐藏窗口不在 `windows` 清单内；已有启动结果的 `hidden_windows` 可提供已归属窗口。
 操作闭环：保存原状态 → 唯一定位 → 调用一次 → 独立验证；可逆写入还须恢复并核实，
 不能把发送、删除、提交作为可逆测试。

@@ -362,6 +362,25 @@ Cleanup is limited to windows whose ownership is verified; skipped or
 unconfirmed cases are reported. The GUI self-check was not run as part of
 the rename.
 
+### Model-free deployment check
+
+From the source checkout, run with the installed DeskWeft Python:
+
+```powershell
+$py = Join-Path $env:LOCALAPPDATA 'deskweft/.venv/Scripts/python.exe'
+& $py -B tests/verify_clients.py --deployed
+```
+
+This reads the stored Codex, Claude, and DSH desktop registrations, then
+uses MCP `tools/list` on the loopback service to compare all tool descriptors
+with the source. One synthetic `tools/call` verifies a strict refusal without
+opening an app. Without `--deployed`, the check is entirely in-process.
+Neither mode starts an agent, uses model credentials, or calls a model.
+Stored registrations do not prove that an already-open conversation reloaded
+its tools. Model behavior replay is separate and may incur charges; it
+requires explicit authorization and `--live-model` (PowerShell routing
+replay: `-LiveModel`).
+
 ## Known limits
 
 1. **Custom-rendered controls may have no native child HWND.** Inspect the actual
